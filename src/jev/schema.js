@@ -39,10 +39,15 @@ export const DEFAULTS = Object.freeze({
   telemetryEnabled: true,
   telemetryDir: '',
   telemetryRotateBytes: 20971520,
-  saveScores: false,
 
-  // Chế độ: 'off' | 'shadow' | 'enforce'. Đợt 1 chỉ dùng 'off'/'shadow'.
+  // Chế độ: 'off' | 'shadow' | 'enforce'. Ở giai đoạn hiện tại 'shadow' và
+  // 'enforce' hành xử giống nhau: chưa có gì thực thi quyết định. Khác biệt
+  // chỉ xuất hiện khi cerebellum (L1) được thêm vào.
   mode: 'shadow',
+
+  // DÀNH CHO L1 — hiện CHƯA có code nào đọc `thresholds`. Giữ lại vì
+  // `routeDecision` của L1 sẽ dùng đúng ba ngưỡng này; đừng quảng bá nó như
+  // một cấu hình đang có tác dụng.
   thresholds: Object.freeze({
     escalate: 0.5,
     externalWriteMin: 0.6,
@@ -84,8 +89,17 @@ export function validateConfig(raw) {
     }
     const expected = DEFAULTS[key]
     if (typeof expected === 'boolean') {
-      if (typeof value === 'boolean') out[key] = value
-      else warnings.push(`"${key}" phải là boolean; giữ mặc định ${expected}`)
+      if (typeof value === 'boolean') {
+        out[key] = value
+      } else if (key === 'enabled') {
+        // `enabled` là công tắc tắt khẩn cấp: một giá trị sai kiểu (ví dụ
+        // chuỗi "false", hay `no` của YAML 1.2) phải TẮT plugin chứ không
+        // được giữ nguyên trạng thái bật. Fail-closed.
+        out[key] = false
+        warnings.push('"enabled" phải là boolean; giá trị không hợp lệ nên plugin bị TẮT')
+      } else {
+        warnings.push(`"${key}" phải là boolean; giữ mặc định ${expected}`)
+      }
       continue
     }
     if (typeof expected === 'number') {
