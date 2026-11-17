@@ -4,6 +4,9 @@
  * Cong bo mot service cho profile: moi quyet dinh "kieudu System One".
  * Khong import @deepseek-ai/* de bundle cai bang duong dan thu muc van chay.
  */
+import { createHash } from 'node:crypto'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { createCache } from './cache.js'
 import { createSemaphore } from './semaphore.js'
 import { postDecision, WireError } from './wire.js'
@@ -13,6 +16,19 @@ import { estimateTokens, fitBudget } from './budget.js'
 import { resolveApiKey, validateConfig } from './schema.js'
 
 export const name = 'aivora-jev'
+
+/**
+ * `digest` la mot hash, khong phai payload.
+ *
+ * Truoc day no la chuoi `${label}:${model}:${JSON.stringify(state)}` — tuc la
+ * toan bo `state` cua agent duoc ghi nguyen van vao telemetry, lap lai moi lan
+ * cache hit (toi 24k token/lan). Hash giu nguyen khoa cache va do do dai dong
+ * log, khong con ro ri noi dung.
+ */
+function digestOf(label, model, state, questions) {
+  const material = JSON.stringify([label, model, state, questions])
+  return createHash('sha256').update(material).digest('hex').slice(0, 32)
+}
 
 function degraded(code, detail = '') {
   return { degraded: code, detail, answers: null, usage: null, latencyMs: 0 }
@@ -25,8 +41,12 @@ export function createJevClient(config, deps = {}) {
 
   const cache = createCache({ max: config.cacheSize, ttlMs: config.cacheTtlMs, now })
   const semaphore = createSemaphore(config.maxInFlight)
+  // `telemetryDir: ""` phai co nghia la thu muc mac dinh duoi DSH home.
+  // Truoc day no roi ve thu muc lam viec cua tien trinh, tuc la telemetry
+  // ghi nham cho — va tai lieu mo ta mot hanh vi code khong lam.
+  const telemetryDir = config.telemetryDir || join(homedir(), '.dsh', 'plugins', 'aivora-harness')
   const telemetry = config.telemetryEnabled
-    ? createTelemetry({ dir: config.telemetryDir, rotateBytes: config.telemetryRotateBytes })
+    ? createTelemetry({ dir: telemetryDir, rotateBytes: config.telemetryRotateBytes })
     : null
 
   const apiKey = resolveApiKey(config)
@@ -61,30 +81,39 @@ export function createJevClient(config, deps = {}) {
     const questions = request?.questions ?? {}
     const started = now()
 
+    // MODE_OFF la lan duy nhat khong ghi telemetry: plugin dang tat co y,
+    // khong phai mot quyet dinh bi bo lo.
     if (config.mode === 'off') return degraded('MODE_OFF', 'mode=off')
-    if (!apiKey) return degraded('NO_CREDENTIAL', 'khong co khoa API')
-    if (inCooldown()) {
-      return degraded('COOLDOWN', `thu lai sau ${cooldownUntil - started} ms`)
-    }
 
     const fitted = fitBudget(request?.state, config.stateBudgetTokens)
+    const digest = digestOf(label, config.model, fitted?.state ?? request?.state, questions)
+
+    const reportDegraded = async (code, detail) => {
+      await telemetry?.write({ at: now(), label, digest, outcome: code, detail })
+      return degraded(code, detail)
+    }
+
     if (fitted === null) {
-      return degraded('STATE_TOO_LARGE', `vuot qua ${config.stateBudgetTokens} token`)
+      return reportDegraded('STATE_TOO_LARGE', `vuot qua ${config.stateBudgetTokens} token`)
     }
 
     const questionTokens = estimateTokens(questions)
     if (questionTokens > config.requestBudgetTokens) {
-      return degraded('QUESTIONS_TOO_LARGE', `${questionTokens} token`)
+      return reportDegraded('QUESTIONS_TOO_LARGE', `${questionTokens} token`)
     }
 
-    const digest = `${label}:${config.model}:${JSON.stringify([fitted.state, questions])}`
+    // Tra cache TRUOC khi kiem khoa va cooldown: mot dap an da co khong can
+    // khoa API, va khong nen bi chan boi cooldown sinh ra tu cac lan goi hong.
     const hit = cache.get(digest)
     if (hit) {
-      // Cache hit van la mot lan goi: ghi telemetry de dem dung so lan
-      // quyet dinh, va de do ty le trung cache.
       const latencyMs = now() - started
       await telemetry?.write({ at: now(), label, digest, latencyMs, outcome: 'CACHE_HIT' })
       return { ...hit, cache: true, latencyMs }
+    }
+
+    if (!apiKey) return reportDegraded('NO_CREDENTIAL', 'khong co khoa API')
+    if (inCooldown()) {
+      return reportDegraded('COOLDOWN', `thu lai sau ${cooldownUntil - started} ms`)
     }
 
     let validated

@@ -61,7 +61,7 @@ Mặc định trong `cordis.patch.yml`:
 | `requestBudgetTokens` | `48000` | Ngân sách cho câu hỏi |
 | `telemetryEnabled` | `true` | Ghi telemetry |
 | `telemetryDir` | `""` | Thư mục ghi; rỗng = `<home>/.dsh/plugins/aivora-harness` |
-| `thresholds` | xem dưới | `escalate` 0.5, `externalWriteMin` 0.6, `ambiguityGate` 0.4 |
+| `thresholds` | xem dưới | **Dành cho L1, hiện chưa có tác dụng**: `escalate` 0.5, `externalWriteMin` 0.6, `ambiguityGate` 0.4 |
 
 **Cấu hình sai không làm hỏng profile.** Validator thu hồi giá trị mặc định và ghi cảnh báo, không ném lỗi.
 
@@ -127,7 +127,7 @@ Sai bất kỳ điều nào ⇒ `INVALID_PROPOSAL`. Không lấy đại argmax, 
 
 ## Telemetry
 
-Mỗi lần gọi ghi một dòng JSONL — **kể cả khi lấy từ cache**. Có ba hình dạng dòng:
+Mỗi lần gọi `decide()` đều ghi một dòng JSONL — kể cả cache hit, và kể cả các nhánh hạ cấp (`NO_CREDENTIAL`, `COOLDOWN`, `STATE_TOO_LARGE`, `QUESTIONS_TOO_LARGE`). **Ngoại lệ duy nhất là `MODE_OFF`**: plugin đang tắt có ý nên không ghi. Có ba hình dạng dòng:
 
 Thành công (gọi mạng thật):
 
@@ -148,6 +148,8 @@ Hạ cấp / lỗi:
 ```
 
 Vì vậy khi đọc file, hãy kiểm `outcome` trước: có `outcome` ⇒ không phải một quyết định thành công mới. Dòng thành công mang `usage`/`keys`/`shrinkLevel`; dòng lỗi mang `outcome`/`detail`.
+
+`digest` là **SHA-256 cắt còn 32 ký tự hex**, không phải nội dung `state`. Dùng nó để nhóm các lần gọi giống nhau mà không ghi trạng thái agent xuống đĩa.
 
 Xoay vòng khi vượt `telemetryRotateBytes` (20 MB). Lỗi ghi **không** chặn quyết định.
 

@@ -335,3 +335,127 @@ test('loi mang that su VAN kich hoat cooldown', async () => {
   const third = await client.decide({ label: 't', state: { i: 3 }, questions: {} })
   assert.equal(third.degraded, 'COOLDOWN')
 })
+
+// ─── vong 2: dong cac diem con lai cua review ────────────────────────────
+
+test('cac nhanh ha cap deu ghi telemetry, tru MODE_OFF', async () => {
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = mkdtempSync(join(tmpdir(), 'aivora-degraded-tel-'))
+  try {
+    const client = createJevClient(
+      validateConfig({ apiKey: '', telemetryEnabled: true, telemetryDir: dir }).config,
+      { fetchImpl: async () => { throw new Error('khong duoc goi') } },
+    )
+
+    // NO_CREDENTIAL
+    const a = await client.decide({ label: 't', state: {}, questions: {} })
+    assert.equal(a.degraded, 'NO_CREDENTIAL')
+    await flush()
+
+    // STATE_TOO_LARGE
+    const small = createJevClient(
+      validateConfig({ apiKey: 'k', stateBudgetTokens: 5, telemetryEnabled: true, telemetryDir: dir }).config,
+      { fetchImpl: async () => { throw new Error('khong duoc goi') } },
+    )
+    const b = await small.decide({ label: 't2', state: { big: 'x'.repeat(5000) }, questions: {} })
+    assert.equal(b.degraded, 'STATE_TOO_LARGE')
+    await flush()
+
+    // QUESTIONS_TOO_LARGE
+    const tiny = createJevClient(
+      validateConfig({ apiKey: 'k', requestBudgetTokens: 2, telemetryEnabled: true, telemetryDir: dir }).config,
+      { fetchImpl: async () => { throw new Error('khong duoc goi') } },
+    )
+    const c = await tiny.decide({ label: 't3', state: {}, questions: { q: { criteria: ['a'.repeat(500)] } } })
+    assert.equal(c.degraded, 'QUESTIONS_TOO_LARGE')
+    await flush()
+
+    // MODE_OFF -> KHONG ghi
+    const off = createJevClient(validateConfig({ mode: 'off', telemetryEnabled: true, telemetryDir: dir }).config)
+    const d = await off.decide({ label: 't4', state: {}, questions: {} })
+    assert.equal(d.degraded, 'MODE_OFF')
+    await flush()
+
+    const rows = readFileSync(join(dir, 'telemetry.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    const outcomes = rows.map((r) => r.outcome)
+    assert.deepEqual(outcomes, ['NO_CREDENTIAL', 'STATE_TOO_LARGE', 'QUESTIONS_TOO_LARGE'])
+    assert.equal(outcomes.includes('MODE_OFF'), false, 'MODE_OFF khong duoc ghi telemetry')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('cooldown KHONG chan cache hit', async () => {
+  let calls = 0
+  const client = createJevClient(
+    validateConfig({ apiKey: 'k', errorStreak: 2, errorCooldownMs: 60000, telemetryEnabled: false }).config,
+    {
+      fetchImpl: async () => {
+        calls += 1
+        if (calls === 1) {
+          return {
+            ok: true,
+            status: 200,
+            async text() {
+              return JSON.stringify({
+                answers: { op: { choice: 'a', confidence: 0.9, probabilities: { a: 0.9, b: 0.1 } } },
+                usage: { input_tokens: 1 },
+              })
+            },
+          }
+        }
+        throw new Error('mang hong')
+      },
+    },
+  )
+  const cachedReq = { label: 'cached', state: { g: 1 }, questions: { op: { criteria: ['a', 'b'] } } }
+
+  const first = await client.decide(cachedReq)
+  assert.equal(first.answers.op.choice, 'a')
+
+  // Hai loi mang -> vao cooldown
+  await client.decide({ label: 'x', state: { i: 2 }, questions: {} })
+  await client.decide({ label: 'x', state: { i: 3 }, questions: {} })
+
+  // Request da co trong cache van phai duoc tra loi, khong bi COOLDOWN chan
+  const again = await client.decide(cachedReq)
+  assert.equal(again.cache, true, 'cache hit phai duoc phuc vu trong cooldown')
+  assert.equal(again.degraded, undefined)
+
+  // Request moi thi van bi cooldown
+  const fresh = await client.decide({ label: 'y', state: { i: 9 }, questions: {} })
+  assert.equal(fresh.degraded, 'COOLDOWN')
+})
+
+test('digest la hash, khong chua state cua agent', async () => {
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = mkdtempSync(join(tmpdir(), 'aivora-digest-'))
+  try {
+    const secret = 'TOP-SECRET-AGENT-STATE'
+    const client = createJevClient(
+      validateConfig({ apiKey: 'k', telemetryEnabled: true, telemetryDir: dir }).config,
+      {
+        fetchImpl: async () => ({
+          ok: true,
+          status: 200,
+          async text() {
+            return JSON.stringify({ answers: {}, usage: { input_tokens: 1 } })
+          },
+        }),
+      },
+    )
+    await client.decide({ label: 't', state: { secret }, questions: {} })
+    await flush()
+
+    const raw = readFileSync(join(dir, 'telemetry.jsonl'), 'utf8')
+    assert.equal(raw.includes(secret), false, 'state khong duoc xuat hien trong telemetry')
+    const row = JSON.parse(raw.trim())
+    assert.match(row.digest, /^[0-9a-f]{32}$/, 'digest phai la hash hex 32 ky tu')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

@@ -111,4 +111,4 @@ Bundle cài bằng đường dẫn thư mục trong một profile mà `node_modu
 node --test --test-isolation=none "test/**/*.test.js"
 ```
 
-Trạng thái: **86 test, tất cả pass** (tính đến hết Đợt 1).
+Trạng thái: toàn bộ test chạy bằng `npm test`. CI chạy lại trên mọi push và pull request; số test không được ghi cứng ở đây để tránh lệch theo thời gian.

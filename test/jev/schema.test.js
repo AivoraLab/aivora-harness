@@ -43,10 +43,26 @@ test('truong khong xac dinh bi bo qua kem warning', () => {
 })
 
 test('sai kieu thi giu mac dinh va canh bao', () => {
-  const { config, warnings } = validateConfig({ enabled: 'yes', model: 42 })
-  assert.equal(config.enabled, DEFAULTS.enabled)
+  const { config, warnings } = validateConfig({ telemetryEnabled: 'yes', model: 42 })
+  assert.equal(config.telemetryEnabled, DEFAULTS.telemetryEnabled)
   assert.equal(config.model, DEFAULTS.model)
   assert.ok(warnings.length >= 2)
+})
+
+test('enabled sai kieu thi TAT plugin (fail-closed)', () => {
+  for (const bad of ['yes', 'false', 0, 1, null, {}]) {
+    const { config, warnings } = validateConfig({ enabled: bad })
+    assert.equal(config.enabled, false, `enabled=${JSON.stringify(bad)} phai bi tat`)
+    assert.ok(
+      warnings.some((w) => w.includes('enabled')),
+      `phai co canh bao cho enabled=${JSON.stringify(bad)}`,
+    )
+  }
+})
+
+test('enabled boolean dung thi giu nguyen', () => {
+  assert.equal(validateConfig({ enabled: false }).config.enabled, false)
+  assert.equal(validateConfig({ enabled: true }).config.enabled, true)
 })
 
 test('mode la khong hop le thi quay ve mac dinh', () => {
