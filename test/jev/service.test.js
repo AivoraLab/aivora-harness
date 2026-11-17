@@ -1,0 +1,235 @@
+/** Test cho service aivoraJev: apply, provide, va cac nhanh degraded. */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { apply, createJevClient, name } from '../../src/jev/index.js'
+import { validateConfig } from '../../src/jev/schema.js'
+
+function fakeCtx() {
+  const log = []
+  const provided = new Map()
+  const handlers = new Map()
+  return {
+    log,
+    provided,
+    handlers,
+    logger: {
+      info: (m) => log.push({ level: 'info', m }),
+      warn: (m) => log.push({ level: 'warn', m }),
+    },
+    provide(n, s) {
+      provided.set(n, s)
+    },
+    on(event, fn) {
+      handlers.set(event, fn)
+    },
+  }
+}
+
+function configOf(overrides = {}) {
+  return validateConfig({ telemetryEnabled: false, ...overrides }).config
+}
+
+const flush = () => new Promise((resolve) => setImmediate(resolve))
+
+test('name la aivora-jev', () => {
+  assert.equal(name, 'aivora-jev')
+})
+
+test('apply dang ky dung ten service', () => {
+  const ctx = fakeCtx()
+  apply(ctx, {})
+  assert.ok(ctx.provided.has('aivoraJev'), 'phai provide aivoraJev')
+  const service = ctx.provided.get('aivoraJev')
+  assert.equal(typeof service.decide, 'function')
+  assert.equal(typeof service.ready, 'function')
+  assert.equal(typeof service.dispose, 'function')
+})
+
+test('apply dang ky handler dispose', () => {
+  const ctx = fakeCtx()
+  apply(ctx, {})
+  assert.ok(ctx.handlers.has('dispose'))
+})
+
+test('dispose duoc goi thi khong nem', () => {
+  const ctx = fakeCtx()
+  apply(ctx, {})
+  assert.doesNotThrow(() => ctx.handlers.get('dispose')())
+})
+
+test('apply voi config sai van chay (chi canh bao)', () => {
+  const ctx = fakeCtx()
+  assert.doesNotThrow(() => apply(ctx, { mode: 'rac', bogus: true }))
+  assert.ok(ctx.log.some((l) => l.level === 'warn' && l.m.includes('bogus')))
+})
+
+test('apply voi config khong phai object van chay', () => {
+  for (const bad of [undefined, null, 'x', 7, true]) {
+    const ctx = fakeCtx()
+    assert.doesNotThrow(() => apply(ctx, bad), `khong duoc nem voi ${String(bad)}`)
+  }
+})
+
+// ─── cac nhanh degraded ──────────────────────────────────────────────────
+
+test('mode=off thi khong goi mang', async () => {
+  let called = false
+  const client = createJevClient(configOf({ mode: 'off' }), {
+    fetchImpl: async () => {
+      called = true
+      throw new Error('khong duoc goi')
+    },
+  })
+  const result = await client.decide({ label: 't', state: {}, questions: {} })
+  assert.equal(result.degraded, 'MODE_OFF')
+  assert.equal(called, false)
+})
+
+test('khong co API key thi NO_CREDENTIAL', async () => {
+  let called = false
+  const client = createJevClient(configOf(), {
+    fetchImpl: async () => {
+      called = true
+      throw new Error('khong duoc goi')
+    },
+  })
+  const result = await client.decide({ label: 't', state: {}, questions: {} })
+  assert.equal(result.degraded, 'NO_CREDENTIAL')
+  assert.equal(called, false)
+})
+
+test('ready() phan anh trang thai key', () => {
+  const without = createJevClient(configOf())
+  assert.equal(without.ready().apiKey, false)
+
+  const withKey = createJevClient(configOf({ apiKey: 'abc' }))
+  assert.equal(withKey.ready().apiKey, true)
+})
+
+test('state qua lon thi STATE_TOO_LARGE', async () => {
+  const client = createJevClient(
+    configOf({ apiKey: 'k', stateBudgetTokens: 5 }),
+    { fetchImpl: async () => { throw new Error('khong duoc goi') } },
+  )
+  const result = await client.decide({ label: 't', state: { big: 'x'.repeat(5000) }, questions: {} })
+  assert.equal(result.degraded, 'STATE_TOO_LARGE')
+})
+
+test('cau hoi qua lon thi QUESTIONS_TOO_LARGE', async () => {
+  const client = createJevClient(
+    configOf({ apiKey: 'k', requestBudgetTokens: 2 }),
+    { fetchImpl: async () => { throw new Error('khong duoc goi') } },
+  )
+  const result = await client.decide({
+    label: 't',
+    state: {},
+    questions: { q: { criteria: ['a'.repeat(500)] } },
+  })
+  assert.equal(result.degraded, 'QUESTIONS_TOO_LARGE')
+})
+
+test('thanh cong thi tra answers va cache lai', async () => {
+  let calls = 0
+  const client = createJevClient(configOf({ apiKey: 'k' }), {
+    fetchImpl: async () => {
+      calls += 1
+      return {
+        ok: true,
+        status: 200,
+        async text() {
+          return JSON.stringify({
+            answers: { op: { choice: 'read', confidence: 0.9, probabilities: { read: 0.9, write: 0.1 } } },
+            usage: { input_tokens: 5, output_tokens: 1 },
+          })
+        },
+      }
+    },
+  })
+  const req = { label: 'cerebellum.step', state: { goal: 'g' }, questions: { op: { criteria: ['read', 'write'] } } }
+
+  const first = await client.decide(req)
+  assert.equal(first.answers.op.choice, 'read')
+  assert.equal(first.usage.inputTokens, 5)
+  assert.equal(calls, 1)
+
+  const second = await client.decide(req)
+  assert.equal(second.cache, true, 'lan hai phai lay tu cache')
+  assert.equal(calls, 1, 'khong duoc goi mang lan hai')
+})
+
+test('HTTP loi thi degraded co ma HTTP', async () => {
+  const client = createJevClient(configOf({ apiKey: 'k' }), {
+    fetchImpl: async () => ({ ok: false, status: 500, async text() { return 'boom' } }),
+  })
+  const result = await client.decide({ label: 't', state: {}, questions: {} })
+  assert.equal(result.degraded, 'HTTP')
+})
+
+test('proposal sai hop dong thi INVALID_PROPOSAL', async () => {
+  const client = createJevClient(configOf({ apiKey: 'k' }), {
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      async text() {
+        // argmax la 'write' nhung choice la 'read' -> phai bi tu choi
+        return JSON.stringify({
+          answers: { op: { choice: 'read', confidence: 0.9, probabilities: { read: 0.1, write: 0.9 } } },
+        })
+      },
+    }),
+  })
+  const result = await client.decide({
+    label: 't',
+    state: {},
+    questions: { op: { criteria: ['read', 'write'] } },
+  })
+  assert.equal(result.degraded, 'INVALID_PROPOSAL')
+})
+
+test('loi lap lai thi vao cooldown', async () => {
+  let calls = 0
+  const client = createJevClient(
+    configOf({ apiKey: 'k', errorStreak: 2, errorCooldownMs: 60000 }),
+    {
+      fetchImpl: async () => {
+        calls += 1
+        throw new Error('mang hong')
+      },
+    },
+  )
+  const req = { label: 't', state: { i: Math.random() }, questions: {} }
+
+  assert.equal((await client.decide(req)).degraded, 'TRANSPORT')
+  assert.equal((await client.decide({ ...req, state: { i: 2 } })).degraded, 'TRANSPORT')
+  const third = await client.decide({ ...req, state: { i: 3 } })
+  assert.equal(third.degraded, 'COOLDOWN', 'lan thu ba phai bi cooldown')
+  assert.equal(calls, 2, 'cooldown khong duoc goi mang')
+})
+
+test('telemetry ghi khi bat', async () => {
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = mkdtempSync(join(tmpdir(), 'aivora-svc-'))
+  try {
+    const client = createJevClient(
+      validateConfig({ apiKey: 'k', telemetryEnabled: true, telemetryDir: dir }).config,
+      {
+        fetchImpl: async () => ({
+          ok: true,
+          status: 200,
+          async text() {
+            return JSON.stringify({ answers: {}, usage: { input_tokens: 1 } })
+          },
+        }),
+      },
+    )
+    await client.decide({ label: 't', state: {}, questions: {} })
+    await flush()
+    const lines = readFileSync(join(dir, 'telemetry.jsonl'), 'utf8').trim().split('\n')
+    assert.equal(lines.length, 1)
+    assert.equal(JSON.parse(lines[0]).label, 't')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

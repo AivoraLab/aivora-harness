@@ -1,0 +1,138 @@
+/**
+ * Validate câu trả lời của Jev: "không đoán" là hợp đồng, không phải lời khuyên.
+ *
+ * Một proposal chỉ được dùng khi thoả TẤT CẢ:
+ *   - chọn đúng một nhánh có thật trong `criteria`
+ *   - confidence là số hữu hạn trong [0, 1]
+ *   - probabilities có đúng bộ khoá của criteria, không thừa không thiếu
+ *   - mọi xác suất hữu hạn, không âm
+ *   - tổng xác suất xấp xỉ 1 (dung sai EPSILON)
+ *   - argmax của probabilities trùng với choice
+ *
+ * Sai bất kỳ điều nào: ném ProposalError mang mã lý do. Người gọi bắt lỗi này
+ * và chuyển sang nhánh dự phòng; tuyệt đối không "lấy đại argmax" hay "làm tròn".
+ */
+
+export const EPSILON = 0.02
+
+export class ProposalError extends Error {
+  constructor(code, detail) {
+    super(`${code}: ${detail}`)
+    this.name = 'ProposalError'
+    this.code = code
+    this.detail = detail
+  }
+}
+
+/**
+ * @param {unknown} envelope  phản hồi thô từ System One
+ * @param {Record<string, object>} questions  bảng câu hỏi đã gửi
+ * @returns {{answers: object, usage: {inputTokens: number, outputTokens: number}}}
+ */
+export function validateAnswers(envelope, questions) {
+  if (!envelope || typeof envelope !== 'object') {
+    throw new ProposalError('INVALID_PROPOSAL', 'envelope is not an object')
+  }
+
+  const raw = envelope.answers
+  if (!raw || typeof raw !== 'object') {
+    throw new ProposalError('INVALID_PROPOSAL', 'missing answers')
+  }
+
+  const answers = {}
+  for (const [key, question] of Object.entries(questions)) {
+    const answer = raw[key]
+    if (!answer || typeof answer !== 'object') {
+      throw new ProposalError('INVALID_PROPOSAL', `missing answer for "${key}"`)
+    }
+
+    if (!isFiniteNumber(answer.confidence) || answer.confidence < 0 || answer.confidence > 1) {
+      throw new ProposalError('INVALID_PROPOSAL', `"${key}".confidence outside [0,1]`)
+    }
+
+    const criteria = criteriaOf(question)
+    if (criteria === null) {
+      // `score` / `noul`: không yêu cầu probabilities.
+      const entry = { confidence: answer.confidence }
+      if (isFiniteNumber(answer.value)) entry.value = answer.value
+      answers[key] = entry
+      continue
+    }
+
+    if (!criteria.includes(answer.choice)) {
+      throw new ProposalError('INVALID_PROPOSAL', `"${key}".choice not in criteria`)
+    }
+
+    const probabilities = answer.probabilities
+    if (!probabilities || typeof probabilities !== 'object') {
+      throw new ProposalError('INVALID_PROPOSAL', `"${key}".probabilities missing`)
+    }
+    if (!sameKeys(probabilities, criteria)) {
+      throw new ProposalError('INVALID_PROPOSAL', `"${key}".probabilities keys differ from criteria`)
+    }
+
+    let sum = 0
+    for (const option of criteria) {
+      const p = probabilities[option]
+      if (!isFiniteNumber(p)) {
+        throw new ProposalError('INVALID_PROPOSAL', `"${key}".probabilities["${option}"] not finite`)
+      }
+      if (p < 0) {
+        throw new ProposalError('INVALID_PROPOSAL', `"${key}".probabilities["${option}"] negative`)
+      }
+      sum += p
+    }
+    if (Math.abs(sum - 1) > EPSILON) {
+      throw new ProposalError('INVALID_PROPOSAL', `"${key}".probabilities sum ${sum.toFixed(4)} != 1`)
+    }
+    if (argmax(probabilities, criteria) !== answer.choice) {
+      throw new ProposalError('INVALID_PROPOSAL', `"${key}".choice is not the argmax`)
+    }
+
+    answers[key] = {
+      choice: answer.choice,
+      confidence: answer.confidence,
+      probabilities: Object.fromEntries(criteria.map((c) => [c, probabilities[c]])),
+    }
+  }
+
+  const usage = {
+    inputTokens: numberOr(envelope.usage?.input_tokens, 0),
+    outputTokens: numberOr(envelope.usage?.output_tokens, 0),
+  }
+
+  return { answers, usage }
+}
+
+function criteriaOf(question) {
+  if (!question || typeof question !== 'object') return null
+  const list = question.criteria ?? question.choices ?? question.options
+  if (!Array.isArray(list) || list.length === 0) return null
+  const ids = list
+    .map((entry) => (typeof entry === 'string' ? entry : entry?.id))
+    .filter((id) => typeof id === 'string')
+  return ids.length === 0 ? null : ids
+}
+
+function argmax(probabilities, criteria) {
+  let best = criteria[0]
+  for (const candidate of criteria) {
+    if (probabilities[candidate] > probabilities[best]) best = candidate
+  }
+  return best
+}
+
+function sameKeys(object, criteria) {
+  const keys = Object.keys(object)
+  if (keys.length !== criteria.length) return false
+  if (new Set(keys).size !== criteria.length) return false
+  return keys.every((key) => criteria.includes(key))
+}
+
+function isFiniteNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+function numberOr(value, fallback) {
+  return isFiniteNumber(value) ? value : fallback
+}

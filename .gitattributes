@@ -1,0 +1,27 @@
+# Chuẩn hoá để repo sạch trên mọi máy (Windows/macOS/Linux) và tiếng Việt không lỗi.
+* text=auto eol=lf
+
+# Nguồn & tài liệu của plugin: UTF-8, xuống dòng LF khi lên remote.
+*.js    text eol=lf
+*.mjs   text eol=lf
+*.cjs   text eol=lf
+*.ts    text eol=lf
+*.tsx   text eol=lf
+*.json  text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.md    text eol=lf
+*.svg   text eol=lf
+
+# Khoá lock: giữ nguyên, chỉ để diff đọc được.
+pnpm-lock.yaml text eol=lf
+
+# Nhị phân: không đụng tới.
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.webp binary
+*.gif  binary
+*.ico  binary
+*.pack binary
+*.idx  binary

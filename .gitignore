@@ -1,0 +1,61 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  KHÔNG PUSH — tài liệu nghiên cứu & bản tham chiếu
+#  Repo đích: https://github.com/AivoraLab/aivora-harness
+#  Chỉ mã nguồn plugin thuộc về remote. Mọi mục dưới đây là nội bộ máy này.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Bản clone đầy đủ của harness tham chiếu (pack ~450 MB, 77 nhánh, 131k object).
+# Không add, không submodule, không vendor, không gói vào bundle.
+/agnes-harness/
+
+# Tài liệu nghiên cứu nội bộ: lộ đường dẫn máy, tên profile, quyết định nội bộ.
+docs/RESEARCH-AGNES-TO-DSH.md
+docs/PLUGIN-INTEGRATION-MAP.md
+
+# Bản trình bày HTML nội bộ.
+docs/aivora-harness.html
+*.html
+
+# Khu vực nháp — đã chặn sẵn để không ai vô tình commit tài liệu thử nghiệm.
+/_drafts/
+/_research/
+/notes/
+/spikes/
+/scratch/
+*.local.md
+*.draft.md
+TODO.md
+REPORT-*.md
+
+# Báo cáo tiến độ của agent (tài liệu nội bộ, không lên remote).
+/.agent/
+
+# ── Build & phụ thuộc ─────────────────────────────────────────────────────────
+node_modules/
+dist/
+build/
+out/
+coverage/
+*.tsbuildinfo
+.pnpm-store/
+
+# ── Dữ liệu sinh ra khi chạy ──────────────────────────────────────────────────
+*.log
+logs/
+telemetry.jsonl
+telemetry.jsonl.*
+_artifacts/
+test-artifacts/
+.playwright-mcp/
+
+# ── Bí mật & cấu hình máy cục bộ ──────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.credentials.yaml
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

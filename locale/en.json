@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Aivora (Jev cerebellum)",
+    "description": "A typed-decision service for DeepSeek Harness. It sends a compact state and typed questions to a System One model and returns calibrated answers instead of free text, so a step can be decided without a full conversation request.",
+    "detail": "docs/DETAIL.md"
+  }
+}

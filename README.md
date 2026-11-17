@@ -1,0 +1,148 @@
+# aivora-harness
+
+Bundle cho DeepSeek Harness, cung cấp dịch vụ quyết định **có kiểu** (`aivoraJev`).
+
+## Đang ở giai đoạn nào
+
+**Đợt 1 — L0.** Bundle này hiện cung cấp **một** thứ: Cordis service `aivoraJev`, gọi model System One (TypeSafe) và trả về câu trả lời typed đã validate.
+
+Chưa có:
+
+- ❌ Cerebellum (L1, `llm/stream`) — chưa viết, đang chờ P0 spike
+- ❌ Risk gate (L2, `tools/pre-execute`) — chưa viết
+- ❌ File memory (L2) — chưa viết
+- ❌ Progress guard (L2) — chưa viết
+- ❌ Panel UI — chưa viết
+
+Bundle mount một row duy nhất (`aivora-jev`). Không có row nào khác.
+
+## Những gì nó làm
+
+Cung cấp service `aivoraJev` trên `ctx`. Service này:
+
+1. Nhận `{ label, state, questions }`
+2. Thu nhỏ `state` cho vừa ngân sách token
+3. Gọi `POST <endpoint>/systemone`
+4. **Validate chặt** câu trả lời — sai bất kỳ điều kiện nào thì **từ chối**, không đoán
+5. Cache theo `(label, model, state, questions)`
+6. Giới hạn số request đồng thời
+7. Vào cooldown khi lỗi liên tiếp
+8. Ghi telemetry JSONL
+
+## Cài đặt
+
+Bundle này là JS thuần, **không có dependency**, không cần build. Cài bằng đường dẫn thư mục:
+
+```
+Plugins > Add plugin > chọn thư mục này
+```
+
+Hoặc qua `plugin_manager` với `action: install_bundle`.
+
+## Cấu hình
+
+Mặc định trong `cordis.patch.yml`:
+
+| Trường | Mặc định | Ý nghĩa |
+|---|---|---|
+| `enabled` | `true` | Bật/tắt plugin |
+| `mode` | `shadow` | `off` \| `shadow` \| `enforce` |
+| `endpoint` | `https://api.typesafe.ai/v1` | Base URL của System One |
+| `model` | `jev-latest` | Model id |
+| `apiKeyEnv` | `TYPESAFE_API_KEY` | Tên biến môi trường chứa khoá |
+| `apiKey` | `""` | Khoá dự phòng nếu không có env |
+| `maxInFlight` | `4` | Số request đồng thời tối đa |
+| `timeoutMs` | `15000` | Deadline mỗi request |
+| `cacheSize` | `128` | Số mục cache |
+| `cacheTtlMs` | `600000` | TTL cache (10 phút) |
+| `errorStreak` | `3` | Số lỗi liên tiếp trước khi cooldown |
+| `errorCooldownMs` | `30000` | Thời gian cooldown |
+| `stateBudgetTokens` | `24000` | Ngân sách cho `state` |
+| `requestBudgetTokens` | `48000` | Ngân sách cho câu hỏi |
+| `telemetryEnabled` | `true` | Ghi telemetry |
+| `telemetryDir` | `""` | Thư mục ghi; rỗng = `<home>/.dsh/plugins/aivora-harness` |
+| `thresholds` | xem dưới | `escalate` 0.5, `externalWriteMin` 0.6, `ambiguityGate` 0.4 |
+
+**Cấu hình sai không làm hỏng profile.** Validator thu hồi giá trị mặc định và ghi cảnh báo, không ném lỗi.
+
+## API
+
+```js
+const jev = ctx.get('aivoraJev')
+if (jev) {
+  const result = await jev.decide({
+    label: 'cerebellum.step',
+    state: { goal, recent_steps, known_files },
+    questions: {
+      op: { criteria: ['read', 'edit', 'answer'] },
+    },
+  })
+}
+```
+
+Kết quả thành công:
+
+```js
+{
+  answers: { op: { choice: 'read', confidence: 0.87, probabilities: {...} } },
+  usage: { inputTokens: 312, outputTokens: 4 },
+  latencyMs: 118,
+  shrinkLevel: 0,
+  cache: false,   // true nếu lấy từ cache
+}
+```
+
+Kết quả bị hạ cấp (luôn có `degraded`, **không bao giờ ném**):
+
+```js
+{ degraded: 'NO_CREDENTIAL', detail: '...', answers: null, usage: null, latencyMs: 0 }
+```
+
+### Các mã `degraded`
+
+| Mã | Nghĩa |
+|---|---|
+| `MODE_OFF` | `mode: off` |
+| `NO_CREDENTIAL` | Không tìm thấy khoá API |
+| `COOLDOWN` | Đang trong thời gian chờ sau lỗi liên tiếp |
+| `STATE_TOO_LARGE` | `state` vượt ngân sách ở mọi cấp thu nhỏ |
+| `QUESTIONS_TOO_LARGE` | Câu hỏi vượt ngân sách |
+| `INVALID_PROPOSAL` | Câu trả lời sai hợp đồng (xem dưới) |
+| `HTTP` | Endpoint trả mã lỗi |
+| `TIMEOUT` | Quá deadline |
+| `TRANSPORT` | Lỗi mạng hoặc response không phải JSON |
+
+## Hợp đồng "không đoán"
+
+Một câu trả lời chỉ được chấp nhận khi **tất cả** đúng:
+
+- `choice` nằm trong `criteria`
+- `confidence` là số hữu hạn trong `[0, 1]`
+- `probabilities` có **đúng** bộ khoá của `criteria`
+- mọi xác suất hữu hạn và không âm
+- tổng xác suất xấp xỉ 1 (dung sai 0.02)
+- `argmax(probabilities) === choice`
+
+Sai bất kỳ điều nào ⇒ `INVALID_PROPOSAL`. Không lấy đại argmax, không làm tròn.
+
+## Telemetry
+
+Mỗi lần gọi ghi một dòng JSONL:
+
+```json
+{"at":1763...,"label":"cerebellum.step","digest":"...","latencyMs":118,"shrinkLevel":0,"usage":{...},"keys":["op"]}
+```
+
+Xoay vòng khi vượt `telemetryRotateBytes` (20 MB). Lỗi ghi **không** chặn quyết định.
+
+## Kiểm thử
+
+```bash
+node --test --test-isolation=none "test/**/*.test.js"
+```
+
+`--test-isolation=none` là bắt buộc trong môi trường sandbox chặn `spawn`. Trên máy thường có thể bỏ cờ này.
+
+## Giấy phép
+
+Apache-2.0. Xem [LICENSE](LICENSE).
