@@ -204,12 +204,18 @@ export function apply(ctx, config) {
   // `prepend: true` dat listener o dau mang, tuc la lop NGOAI CUNG: no chay
   // truoc ca `dsh-ptc-plus` va `dsh-cost-meter`, nen khi no khong goi `next()`
   // thi hai plugin kia khong bao gio thay stream nay.
-  const dispose = ctx.on('llm/stream', listener, { global: true, prepend: true })
+  ctx.on('llm/stream', listener, { global: true, prepend: true })
 
-  ctx.on('dispose', () => {
-    log({ event: 'dispose', interventions, passthroughs })
-    if (typeof dispose === 'function') dispose()
-  })
+  // `'dispose'` KHONG phai event cordis phat: da do tren runtime that bang mot
+  // probe mount qua overlay — `ctx.effect` chay, `ctx.on('dispose')` khong chay.
+  // Vi vay cleanup phai dang ky qua `ctx.effect(execute, label)`: chay `execute`
+  // ngay, thu disposer no tra ve, goi disposer khi fiber unload
+  // (cordis/src/fiber.ts:411-422). Khong goi tay disposer cua `ctx.on` — cordis
+  // da tu thu no theo fiber.
+  ctx.effect(
+    () => () => log({ event: 'dispose', interventions, passthroughs }),
+    'aivora-spike: dispose log',
+  )
 
   log({ event: 'armed', plan: settings.plan, maxInterventions: settings.maxInterventions })
 }

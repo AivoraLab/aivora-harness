@@ -65,14 +65,28 @@ function createAccount() {
   return account
 }
 
-/** ctx toi thieu de bat listener: chi can `on`. */
+/**
+ * ctx toi thieu de bat listener.
+ *
+ * Phai co ca `effect`: plugin dang ky cleanup qua `ctx.effect(execute, label)`
+ * vi `'dispose'` khong phai event cordis phat. Mot ctx gia chi co `on` se khong
+ * dung voi Context that, va se buoc plugin phai them guard `typeof` chi de
+ * chieu theo test — do la test dang boi nguoc vao code san pham.
+ */
 function createFakeCtx() {
   const handlers = []
+  const effects = []
   return {
     handlers,
+    effects,
     on(event, callback, options) {
       handlers.push({ event, callback, options })
       return () => {}
+    },
+    effect(execute, label) {
+      const disposer = execute()
+      effects.push({ label, disposer })
+      return disposer
     },
   }
 }

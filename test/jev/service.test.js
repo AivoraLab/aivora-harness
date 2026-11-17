@@ -8,10 +8,12 @@ function fakeCtx() {
   const log = []
   const provided = new Map()
   const handlers = new Map()
+  const effects = []
   return {
     log,
     provided,
     handlers,
+    effects,
     logger: {
       info: (m) => log.push({ level: 'info', m }),
       warn: (m) => log.push({ level: 'warn', m }),
@@ -21,6 +23,14 @@ function fakeCtx() {
     },
     on(event, fn) {
       handlers.set(event, fn)
+    },
+    // `ctx.effect(execute, label)`: chay `execute` ngay, thu disposer no tra ve.
+    // Cordis lam dung nhu vay (fiber.effect), va day la duong duy nhat de don
+    // dep khi go plugin — `ctx.on('dispose')` khong phai event co that.
+    effect(execute, label) {
+      const disposer = execute()
+      effects.push({ label, disposer })
+      return disposer
     },
   }
 }
@@ -45,16 +55,21 @@ test('apply dang ky dung ten service', () => {
   assert.equal(typeof service.dispose, 'function')
 })
 
-test('apply dang ky handler dispose', () => {
+test('apply dang ky dispose bang ctx.effect, khong phai ctx.on', () => {
   const ctx = fakeCtx()
   apply(ctx, {})
-  assert.ok(ctx.handlers.has('dispose'))
+  // `ctx.on('dispose', ...)` tung duoc dung o day va no KHONG BAO GIO chay:
+  // `'dispose'` khong phai ten event cua cordis. Test cu chi kiem
+  // `ctx.handlers.has('dispose')` nen no chung minh dung cai bug do.
+  assert.equal(ctx.effects.length, 1, 'phai dang ky dung mot effect')
+  assert.equal(typeof ctx.effects[0].disposer, 'function', 'effect phai tra ve disposer')
+  assert.ok(!ctx.handlers.has('dispose'), 'khong duoc dang ky event dispose khong co that')
 })
 
-test('dispose duoc goi thi khong nem', () => {
+test('disposer cua effect goi service.dispose va khong nem', () => {
   const ctx = fakeCtx()
   apply(ctx, {})
-  assert.doesNotThrow(() => ctx.handlers.get('dispose')())
+  assert.doesNotThrow(() => ctx.effects[0].disposer())
 })
 
 test('apply voi config sai van chay (chi canh bao)', () => {

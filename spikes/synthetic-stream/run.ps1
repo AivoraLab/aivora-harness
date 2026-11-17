@@ -152,7 +152,11 @@ if (-not (Test-Path -LiteralPath $OverlayPath)) { throw "run.ps1: overlay.mjs kh
 
 # -- Moi truong con: tach hoan toan khoi ~/.dsh, va chung minh khong dung key --
 $hadApiKey = [bool]$env:DEEPSEEK_API_KEY
+# Giu lai gia tri goc de tra lai trong `finally`. Script khong duoc phep de lai
+# dau vet len phien shell cua nguoi dung.
 $previousHome = $env:DSH_HOME
+$previousTelemetry = $env:DSH_TELEMETRY_DISABLED
+$previousApiKey = $env:DEEPSEEK_API_KEY
 $env:DSH_HOME = $DshHome
 $env:DSH_TELEMETRY_DISABLED = '1'
 # Xoa key khoi moi truong con: neu turn van chay duoc thi do la bang chung
@@ -227,6 +231,14 @@ try {
 finally {
     Pop-Location
     $env:DSH_HOME = $previousHome
+    $env:DSH_TELEMETRY_DISABLED = $previousTelemetry
+    # Tra lai key: neu shell cha khong co key thi xoa han cho sach.
+    if ($null -eq $previousApiKey) {
+        Remove-Item Env:DEEPSEEK_API_KEY -ErrorAction SilentlyContinue
+    }
+    else {
+        $env:DEEPSEEK_API_KEY = $previousApiKey
+    }
 }
 $finishedAt = (Get-Date).ToUniversalTime()
 
@@ -262,7 +274,12 @@ if (Test-Path -LiteralPath $StderrPath) {
 
 $toolCalls = @($stdoutLines | Where-Object { $_ -match '"type"\s*:\s*"tool_call"' })
 $toolResults = @($stdoutLines | Where-Object { $_ -match '"type"\s*:\s*"tool_result"' })
-$turnEnds = @($stdoutLines | Where-Object { $_ -match '"type"\s*:\s*"turn_end"' })
+# `--json` phat turn ket thuc dang {"type":"status","phase":"turn_end",...},
+# khong phai {"type":"turn_end",...}. Giu ca hai dang de khong bo sot neu host
+# doi lai hinh dang cu.
+$turnEnds = @($stdoutLines | Where-Object {
+    $_ -match '"type"\s*:\s*"turn_end"' -or $_ -match '"phase"\s*:\s*"turn_end"'
+})
 $finals = @($stdoutLines | Where-Object { $_ -match '"type"\s*:\s*"final"' })
 
 $snippets = @()

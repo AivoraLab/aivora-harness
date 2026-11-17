@@ -15,20 +15,34 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 
-import { apply } from '../../spikes/synthetic-stream/index.js'
+import { apply, DEFAULTS } from '../../spikes/synthetic-stream/index.js'
 
 const TOOL_ARGS = { file_path: 'package.json' }
 
 // ---------------------------------------------------------------- ctx gia
 
-/** ctx toi thieu: chi can `on` de bat listener va tra ve ham dispose. */
+/** ctx toi thieu: `on` bat listener, `effect` thu disposer nhu cordis. */
 function createFakeCtx() {
   const handlers = []
+  const effects = []
   return {
     handlers,
+    effects,
     on(event, callback, options) {
-      handlers.push({ event, callback, options })
-      return () => {}
+      // Disposer dem so lan bi goi: `ctx.on` da tu thu listener theo fiber, goi
+      // tay la go hai lan.
+      const record = { event, callback, options, disposed: 0 }
+      handlers.push(record)
+      return () => {
+        record.disposed += 1
+      }
+    },
+    // `ctx.effect(execute, label)`: chay `execute` ngay, thu disposer no tra ve.
+    // Cordis lam dung nhu vay (fiber.effect) — `'dispose'` khong phai event.
+    effect(execute, label) {
+      const disposer = execute()
+      effects.push({ label, disposer })
+      return disposer
     },
   }
 }
@@ -89,6 +103,7 @@ function delay(milliseconds) {
 test('enabled: false khong dang ky listener llm/stream nao', () => {
   const ctx = arm({ enabled: false })
   assert.equal(ctx.handlers.length, 0)
+  assert.equal(ctx.effects.length, 0, 'tat thi khong duoc dang ky effect nao')
 })
 
 test('plan passthrough: goi next() va tra dung object cua next(), khong boc lai', async () => {
@@ -286,6 +301,149 @@ test('config rac: khong nem, va enabled dang string khong duoc coi la bat', () =
 
   const ctx = arm({ enabled: 'true', plan: 'tool-then-text', maxInterventions: 2 })
   assert.equal(ctx.handlers.length, 0, 'enabled string khong duoc coi la bat')
+})
+
+// -------------------------------- Nhom A: ep kieu config (khong can host)
+
+/**
+ * Duyet de quy, tra ve duong dan cua gia tri null/undefined dau tien (hoac null).
+ *
+ * Day dung la lop loi ma host trung phat: `AssistantStreamAccumulator` tu choi
+ * `null`/`undefined` o BAT KY key nao, ke ca `name: undefined`, va loi no ra ben
+ * trong vong lap agent chu khong phai trong plugin. Test chi kiem tra bang host
+ * gia nen khong the bo qua lop bao ve nay.
+ */
+function findNullish(value, path = 'chunk') {
+  if (value === null || value === undefined) return path
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      const found = findNullish(value[index], `${path}[${index}]`)
+      if (found !== null) return found
+    }
+    return null
+  }
+  if (typeof value === 'object') {
+    for (const [key, child] of Object.entries(value)) {
+      const found = findNullish(child, `${path}.${key}`)
+      if (found !== null) return found
+    }
+  }
+  return null
+}
+
+/** Khang dinh moi chunk khong co null/undefined o bat ky key nao. */
+function assertNoNullish(chunks, label) {
+  assert.ok(chunks.length > 0, `${label}: phai co chunk`)
+  for (const chunk of chunks) {
+    const found = findNullish(chunk)
+    assert.equal(found, null, `${label}: chunk ${chunk.type} co null/undefined tai ${found}`)
+  }
+}
+
+// Config tu YAML de trong se thanh `null`, va chuoi rong/so la gia tri nguoi
+// dung go nham. Ca ba phai roi ve mac dinh truoc khi vao chunk.
+for (const [label, toolName] of [
+  ['null', null],
+  ['chuoi rong', ''],
+  ['so 42', 42],
+]) {
+  test(`toolName ${label} roi ve mac dinh 'read', khong co null/undefined`, async () => {
+    const ctx = arm({ enabled: true, toolName })
+    const { chunks } = await intervene(getStreamListener(ctx), { provider: 'p', model: 'm' })
+
+    const delta = chunks.find((chunk) => chunk.type === 'tool-call-delta')
+    assert.ok(delta, 'phai co tool-call-delta')
+    assert.equal(delta.name, 'read', 'toolName khong hop le phai roi ve mac dinh')
+    assert.equal(chunks.find((chunk) => chunk.type === 'block-end').block.name, 'read')
+    assertNoNullish(chunks, `toolName ${label}`)
+  })
+}
+
+test('finalText null roi ve chuoi mac dinh: lan 2 phat text-delta la string', async () => {
+  const ctx = arm({ enabled: true, finalText: null })
+  const listener = getStreamListener(ctx)
+
+  await intervene(listener, { provider: 'p', model: 'm' })
+  const { chunks } = await intervene(listener, { provider: 'p', model: 'm' })
+
+  const delta = chunks.find((chunk) => chunk.type === 'text-delta')
+  assert.ok(delta, 'phai co text-delta')
+  assert.equal(typeof delta.text, 'string')
+  assert.equal(delta.text, DEFAULTS.finalText)
+  assert.ok(delta.text.length > 0, 'text mac dinh khong duoc rong')
+  assert.equal(chunks.find((chunk) => chunk.type === 'block-end').block.text, DEFAULTS.finalText)
+  assertNoNullish(chunks, 'finalText null')
+})
+
+test('moi chunk o ca hai lan can thiep khong co null/undefined o bat ky key nao', async () => {
+  const ctx = arm({ enabled: true, toolName: null, finalText: null, toolArguments: null })
+  const listener = getStreamListener(ctx)
+
+  const first = await intervene(listener, { provider: 'p', model: 'm' })
+  const second = await intervene(listener, { provider: 'p', model: 'm' })
+
+  assertNoNullish(first.chunks, 'lan 1')
+  assertNoNullish(second.chunks, 'lan 2')
+  assert.ok(first.chunks.some((chunk) => chunk.type === 'tool-call-delta'))
+  assert.ok(second.chunks.some((chunk) => chunk.type === 'text-delta'))
+})
+
+// --------------------------- Nhom B: thu tu dang ky (khong env-gated)
+
+test('listener llm/stream dang ky voi global: true va prepend: true', () => {
+  const ctx = arm({ enabled: true })
+  const streamHandlers = ctx.handlers.filter((handler) => handler.event === 'llm/stream')
+
+  assert.equal(streamHandlers.length, 1)
+  const options = streamHandlers[0].options
+  assert.ok(options, 'phai truyen options khi dang ky')
+  assert.equal(options.global, true, 'phai dang ky global: true')
+  // `prepend: true` dat spike o lop NGOAI CUNG. Doi thanh false thi spike dang
+  // ky SAU cost-meter va co che im lang bi dao nguoc. Test nay chi can ctx gia
+  // nen chay o moi noi, khong phu thuoc bien moi truong nhu phan B.
+  assert.equal(options.prepend, true, 'phai dang ky prepend: true')
+})
+
+test('dispose: apply dang ky ctx.effect, khong dang ky event dispose', () => {
+  const ctx = arm({ enabled: true })
+  assert.equal(ctx.effects.length, 1, 'phai dang ky dung mot effect')
+  assert.equal(ctx.effects[0].label, 'aivora-spike: dispose log')
+  // `'dispose'` khong phai event cordis phat; dang ky listener ten nay la code
+  // chet. Da do tren runtime that: `ctx.effect` chay, `ctx.on('dispose')` khong.
+  assert.equal(
+    ctx.handlers.filter((handler) => handler.event === 'dispose').length,
+    0,
+    'khong duoc dang ky listener event dispose',
+  )
+})
+
+test('dispose: disposer cua effect goi duoc, khong nem, va ghi log tong ket', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aivora-spike-'))
+  try {
+    const logPath = join(dir, 'evidence.jsonl')
+    const ctx = arm({ enabled: true, logPath })
+
+    await intervene(getStreamListener(ctx), { provider: 'p', model: 'm' })
+    assert.doesNotThrow(() => ctx.effects[0].disposer())
+
+    // `ctx.on` da tu thu listener theo fiber; plugin khong duoc goi tay.
+    const streamHandler = ctx.handlers.find((handler) => handler.event === 'llm/stream')
+    assert.equal(streamHandler.disposed, 0, 'khong duoc goi tay disposer: ctx.on da tu thu')
+
+    const events = readFileSync(logPath, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line))
+    const dispose = events.find((record) => record.event === 'dispose')
+    assert.ok(
+      dispose,
+      `thieu ban ghi dispose, co ${JSON.stringify(events.map((record) => record.event))}`,
+    )
+    assert.equal(dispose.interventions, 1)
+    assert.equal(dispose.passthroughs, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 // ------------------------------------------------ Phan B: host DSH that

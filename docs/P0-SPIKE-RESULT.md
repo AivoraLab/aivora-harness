@@ -164,9 +164,9 @@ Không cần API key, không cần mạng, không cần `pnpm`.
 
 | Bộ | Số test | Ghi chú |
 |---|---|---|
-| `test/spikes/synthetic-stream.test.js` | 14 | 11 test thuần với ctx giả; 3 test chạy chunk qua `AssistantStreamAccumulator` + `BlockAssembler` **thật** |
+| `test/spikes/synthetic-stream.test.js` | 22 | 19 test thuần với ctx giả; 3 test chạy chunk qua `AssistantStreamAccumulator` + `BlockAssembler` **thật** |
 | `test/spikes/cost-meter-silence.test.js` | 5 | đo cơ chế cost-meter + thứ tự waterfall trên `Context` thật |
-| Toàn repo | **115** | pass hết khi có biến môi trường trỏ tới bản DSH đã cài; thiếu biến thì 8 test skip, không fail |
+| Toàn repo | **123** | pass hết khi có biến môi trường trỏ tới bản DSH đã cài; thiếu biến thì 8 test skip, không fail |
 
 Ba test ở phần B và năm test cost-meter cần biến môi trường (`AIVORA_DSH_CORE`, `AIVORA_COST_METER_DIR`)
 trỏ tới bản DSH và plugin đã cài. Trên CI các biến này vắng nên chúng **skip**, không giả vờ pass.
@@ -183,6 +183,8 @@ Ghi lại để không ai lặp lại:
 2. **"`cost: 0` chứng minh không bị tính tiền"** — không. Route không có trong bảng giá thì `cost` bằng 0 **kể cả khi có `usage`**. Đã thay.
 3. **Bản đầu của `normalize()`** không ép `toolName`/`finalText` về string. Một key YAML để trống thành `null` → accumulator ném `TypeError` **bên trong vòng lặp agent**, nơi thông báo lỗi không chỉ về plugin. Đã sửa: ép về string trước khi dựng chunk.
 4. **`callId` chỉ dùng `Date.now()`** — hai instance arm cùng một mili-giây sinh cùng id, và id là khoá ghép `tool/call` ↔ `tool/result`. Đã thêm hậu tố ngẫu nhiên.
+5. **`ctx.on('dispose', …)` là code chết.** Cordis không phát event tên `dispose`. Đã kiểm bằng hai đường: grep toàn bộ cây cài đặt (không có chỗ nào `emit('dispose')`), và một probe mount thật vào `dsh --profile headless` — kết quả `armed` → `effect:dispose`, **không** có `event:dispose`. Cleanup phải đăng ký qua `ctx.effect`.
+   Cái bẫy ở đây là một lần đo **trùng thời điểm với lúc code đang bị sửa** đã cho kết quả ngược lại; phải đo lại bằng probe độc lập mới ra sự thật. Đây là lý do §6 tách bạch "test cần biến môi trường" khỏi "test luôn chạy".
 
 ---
 
@@ -193,6 +195,7 @@ Ghi lại để không ai lặp lại:
 - **Chưa đo với LLM thật.** Không có mạng và không có API key trong môi trường này, nên nhánh "provider thật + plugin chèn giữa" chưa được chạy. Đây là việc của Đợt 3.
 - **Chỉ đo trên profile `headless`.** Profile `desktop` bị CLI chặn cứng, và không thể khởi động lại app đang chạy. Các plugin `dsh-cost-meter`/`dsh-context` được mount bằng đường dẫn tuyệt đối chứ không qua cơ chế bundle của profile, nên thứ tự mount có thể khác profile thật. Bù lại, tiêu chí 2 được đo thêm ở tầng cơ chế và tầng thứ tự waterfall, độc lập với profile.
 - **`tool_result` không có trường `tool`.** Chỉ có `callId`, `status`, `result`. Ai ghép kết quả với tool phải đi qua `callId`.
+- **Overlay do `run.ps1` sinh chỉ mount plugin spike**, không mount `dsh-cost-meter` và `dsh-context`. Tiêu chí 1 và 4 tái lập được ngay bằng `run.ps1`; tiêu chí 2 và 3 thì **không** — muốn tái lập phải tự thêm hai row đó vào overlay bằng đường dẫn tuyệt đối tới bản cài, như đã làm khi đo. Tiêu chí 2 còn một đường tái lập khác không cần profile: `test/spikes/cost-meter-silence.test.js`.
 - **Không kiểm được** `dsh-cost-meter` có ghi đúng với LLM thật hay không — ngoài phạm vi spike.
 
 ---

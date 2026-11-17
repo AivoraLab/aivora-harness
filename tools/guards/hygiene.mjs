@@ -4,6 +4,11 @@
  * Day la ban co che hoa cua hang rao `.gitignore`: `.gitignore` ngan commit
  * vo tinh, guard nay bat loi neu ai do da `git add -f` hoac doi ten file.
  *
+ * Guard xet TUNG DOAN duong dan cua moi file trong git, khong chi ten file:
+ * `.gitignore` co the bi thu hep pham vi (vi du `/spikes/*` chi chan con truc
+ * tiep, con thu muc long sau thi lot qua), nen mot doan bi cam nam o bat ky
+ * cap nao cung phai bi bat.
+ *
  * Guard chi xet file NAM TRONG GIT. Tai lieu nghien cuu van ton tai tren dia
  * (bi ignore) va do la trang thai dung — chung khong duoc coi la vi pham.
  */
@@ -14,11 +19,19 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
-const SKIP_DIRS = new Set(['.git', 'node_modules', 'agnes-harness', '.agent', 'coverage'])
+const SKIP_DIRS = new Set(['.git', 'node_modules', 'coverage'])
 
-/** Ten file khong duoc phep co mat trong git. */
-const FORBIDDEN_NAMES = [
+/**
+ * Doan duong dan khong duoc phep co mat trong git.
+ *
+ * Moi mau duoc kiem tra tren TUNG doan cua duong dan (tach theo `/`), khong
+ * chi doan cuoi. Nho vay `agnes-harness/some-file.md` hay `.agent/x.md` deu
+ * bi bat. Cac mau ten chinh xac dung `^...$` de `agent.md` hay
+ * `agents-harness.md` khong bi bao dong gia.
+ */
+const FORBIDDEN_SEGMENTS = [
   { pattern: /^agnes-harness$/, why: 'ban clone tham chieu' },
+  { pattern: /^\.agent$/, why: 'thu muc lam viec noi bo cua agent' },
   { pattern: /^RESEARCH-AGNES-TO-DSH\.md$/, why: 'tai lieu nghien cuu noi bo' },
   { pattern: /^PLUGIN-INTEGRATION-MAP\.md$/, why: 'tai lieu nghien cuu noi bo' },
   { pattern: /\.html$/, why: 'ban trinh bay noi bo' },
@@ -55,7 +68,11 @@ function gitTrackedFiles() {
   }
 }
 
-/** Doc `.gitignore` thanh cac mau don gian: duong dan chinh xac, thu muc, glob duoi. */
+/**
+ * Doc `.gitignore` thanh cac mau don gian: duong dan chinh xac, thu muc, glob duoi.
+ *
+ * Ten thu muc duoc cat dau `/` cuoi de so khop theo doan duong dan.
+ */
 function ignoreRules() {
   const text = readFileSync(join(ROOT, '.gitignore'), 'utf8')
   const exact = new Set()
@@ -67,10 +84,10 @@ function ignoreRules() {
     if (!line || line.startsWith('#') || line.startsWith('!')) continue
     if (line.startsWith('/')) {
       const withoutRoot = line.slice(1)
-      if (withoutRoot.endsWith('/')) dirs.push(withoutRoot)
+      if (withoutRoot.endsWith('/')) dirs.push(withoutRoot.slice(0, -1))
       else exact.add(withoutRoot)
     } else if (line.endsWith('/')) {
-      dirs.push(line)
+      dirs.push(line.slice(0, -1))
     } else if (line.startsWith('*.')) {
       suffixGlobs.push(line.slice(1))
     } else if (!line.includes('*')) {
@@ -81,26 +98,33 @@ function ignoreRules() {
   return { exact, dirs, suffixGlobs }
 }
 
-function walk(dir, out = []) {
+/** Mot duong dan tuong doi co bi `.gitignore` chan khong (xap xi theo dong). */
+function isIgnored(rel, rules) {
+  if (rules.exact.has(rel)) return true
+  if (rules.dirs.some((dir) => rel === dir || rel.startsWith(`${dir}/`))) return true
+  return rules.suffixGlobs.some((suffix) => rel.endsWith(suffix))
+}
+
+/**
+ * Khi khong goi duoc git: tu ap `.gitignore` de bo qua tai lieu noi bo.
+ *
+ * Cat tia ngay tai thu muc bi ignore thay vi liet ke het roi loc, de khong
+ * phai di vao `agnes-harness/` (~450 MB). Thu muc KHONG bi ignore van duoc di
+ * vao, nho vay file nam trong thu muc bi cam long sau van duoc kiem — dung
+ * truong hop `.gitignore` bi thu hep pham vi.
+ */
+function unignoredFiles(rules, dir = ROOT, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (SKIP_DIRS.has(entry.name)) continue
     const full = join(dir, entry.name)
-    if (entry.isDirectory()) walk(full, out)
-    else if (entry.isFile()) out.push(full)
+    const rel = full.slice(ROOT.length).replaceAll('\\', '/')
+    if (entry.isDirectory()) {
+      if (!isIgnored(rel, rules)) unignoredFiles(rules, full, out)
+    } else if (entry.isFile() && !isIgnored(rel, rules)) {
+      out.push(rel)
+    }
   }
   return out
-}
-
-/** Khi khong co git: tu ap `.gitignore` de bo qua tai lieu noi bo. */
-function ignoredFiles() {
-  const rules = ignoreRules()
-  return walk(ROOT)
-    .map((full) => full.slice(ROOT.length).replaceAll('\\', '/'))
-    .filter((rel) => {
-      if (rules.exact.has(rel)) return true
-      if (rules.dirs.some((dir) => rel.startsWith(dir))) return true
-      return rules.suffixGlobs.some((suffix) => rel.endsWith(suffix))
-    })
 }
 
 function extensionOf(rel) {
@@ -113,19 +137,19 @@ export async function runHygieneGuard() {
   const tracked = gitTrackedFiles()
   const useGit = tracked !== null
 
-  const files = useGit
-    ? tracked
-    : walk(ROOT)
-        .map((full) => full.slice(ROOT.length).replaceAll('\\', '/'))
-        .filter((rel) => !ignoredFiles().includes(rel))
+  const files = useGit ? tracked : unignoredFiles(ignoreRules())
 
   if (files.length === 0) problems.push('khong tim thay file nao de kiem')
 
   for (const rel of files) {
-    const name = rel.split('/').at(-1) ?? rel
+    const segments = rel.split('/')
+    const name = segments.at(-1) ?? rel
 
-    for (const rule of FORBIDDEN_NAMES) {
-      if (rule.pattern.test(name)) problems.push(`file bi cam trong repo: ${rel} (${rule.why})`)
+    for (const rule of FORBIDDEN_SEGMENTS) {
+      const hit = segments.find((segment) => rule.pattern.test(segment))
+      if (hit !== undefined) {
+        problems.push(`duong dan bi cam trong repo: ${rel} (doan "${hit}": ${rule.why})`)
+      }
     }
 
     if (!TEXT_EXTENSIONS.has(extensionOf(name))) continue
