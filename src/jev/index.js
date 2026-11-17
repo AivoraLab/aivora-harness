@@ -79,7 +79,13 @@ export function createJevClient(config, deps = {}) {
 
     const digest = `${label}:${config.model}:${JSON.stringify([fitted.state, questions])}`
     const hit = cache.get(digest)
-    if (hit) return { ...hit, cache: true, latencyMs: now() - started }
+    if (hit) {
+      // Cache hit van la mot lan goi: ghi telemetry de dem dung so lan
+      // quyet dinh, va de do ty le trung cache.
+      const latencyMs = now() - started
+      await telemetry?.write({ at: now(), label, digest, latencyMs, outcome: 'CACHE_HIT' })
+      return { ...hit, cache: true, latencyMs }
+    }
 
     let validated
     try {
@@ -97,11 +103,14 @@ export function createJevClient(config, deps = {}) {
       )
       validated = validateAnswers(envelope, questions)
     } catch (error) {
-      recordFailure()
       if (error instanceof ProposalError) {
+        // INVALID_PROPOSAL la ket cuc du kien cua mot model tra loi sai hop
+        // dong, khong phai "model dang chet": khong tinh vao cooldown, neu
+        // khong ba cau tra loi sai se khoa ca service trong 30 giay.
         await telemetry?.write({ at: now(), label, digest, outcome: error.code, detail: error.detail })
         return degraded(error.code, error.detail)
       }
+      recordFailure()
       const code = error instanceof WireError ? error.code : 'TRANSPORT'
       const detail = String(error?.message ?? error)
       await telemetry?.write({ at: now(), label, digest, outcome: code, detail })
@@ -141,6 +150,14 @@ export function apply(ctx, rawConfig) {
   const logger = ctx?.logger
 
   for (const warning of warnings) logger?.warn?.(`aivora-jev: ${warning}`)
+
+  // `enabled: false` phai that su tat plugin: khong cung cap service nao,
+  // de `ctx.get('aivoraJev')` tra undefined va consumer tu thoat an toan.
+  if (!config.enabled) {
+    logger?.info?.('aivora-jev: enabled=false, khong cung cap service aivoraJev')
+    return undefined
+  }
+
   logger?.info?.(`aivora-jev: mode=${config.mode} model=${config.model} endpoint=${config.endpoint}`)
 
   const service = createJevClient(config, { logger })

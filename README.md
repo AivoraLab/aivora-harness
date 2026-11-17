@@ -45,8 +45,8 @@ Mặc định trong `cordis.patch.yml`:
 
 | Trường | Mặc định | Ý nghĩa |
 |---|---|---|
-| `enabled` | `true` | Bật/tắt plugin |
-| `mode` | `shadow` | `off` \| `shadow` \| `enforce` |
+| `enabled` | `true` | Bật/tắt plugin. `false` ⇒ **không** cung cấp service `aivoraJev` |
+| `mode` | `shadow` | `off` \| `shadow` \| `enforce`. `off` ⇒ không gọi mạng. Ở giai đoạn hiện tại `shadow` và `enforce` **hành xử giống nhau** vì chưa có gì thực thi quyết định; khác biệt chỉ xuất hiện khi cerebellum (L1) được thêm vào |
 | `endpoint` | `https://api.typesafe.ai/v1` | Base URL của System One |
 | `model` | `jev-latest` | Model id |
 | `apiKeyEnv` | `TYPESAFE_API_KEY` | Tên biến môi trường chứa khoá |
@@ -127,11 +127,27 @@ Sai bất kỳ điều nào ⇒ `INVALID_PROPOSAL`. Không lấy đại argmax, 
 
 ## Telemetry
 
-Mỗi lần gọi ghi một dòng JSONL:
+Mỗi lần gọi ghi một dòng JSONL — **kể cả khi lấy từ cache**. Có ba hình dạng dòng:
+
+Thành công (gọi mạng thật):
 
 ```json
 {"at":1763...,"label":"cerebellum.step","digest":"...","latencyMs":118,"shrinkLevel":0,"usage":{...},"keys":["op"]}
 ```
+
+Cache hit:
+
+```json
+{"at":1763...,"label":"cerebellum.step","digest":"...","latencyMs":0,"outcome":"CACHE_HIT"}
+```
+
+Hạ cấp / lỗi:
+
+```json
+{"at":1763...,"label":"cerebellum.step","digest":"...","outcome":"TRANSPORT","detail":"..."}
+```
+
+Vì vậy khi đọc file, hãy kiểm `outcome` trước: có `outcome` ⇒ không phải một quyết định thành công mới. Dòng thành công mang `usage`/`keys`/`shrinkLevel`; dòng lỗi mang `outcome`/`detail`.
 
 Xoay vòng khi vượt `telemetryRotateBytes` (20 MB). Lỗi ghi **không** chặn quyết định.
 

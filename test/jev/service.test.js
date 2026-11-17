@@ -233,3 +233,105 @@ test('telemetry ghi khi bat', async () => {
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+// ─── regression: 4 phat hien cua code review ─────────────────────────────
+
+test('enabled=false thi KHONG cung cap service', () => {
+  const ctx = fakeCtx()
+  apply(ctx, { enabled: false })
+  assert.equal(ctx.provided.has('aivoraJev'), false, 'khong duoc provide khi enabled=false')
+  assert.equal(ctx.handlers.has('dispose'), false, 'khong duoc dang ky dispose')
+  assert.ok(
+    ctx.log.some((l) => l.level === 'info' && l.m.includes('enabled=false')),
+    'phai log ly do khong mount',
+  )
+})
+
+test('enabled=true (mac dinh) van cung cap service', () => {
+  const ctx = fakeCtx()
+  apply(ctx, {})
+  assert.equal(ctx.provided.has('aivoraJev'), true)
+})
+
+test('cache hit van ghi mot dong telemetry', async () => {
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = mkdtempSync(join(tmpdir(), 'aivora-cache-tel-'))
+  try {
+    let calls = 0
+    const client = createJevClient(
+      validateConfig({ apiKey: 'k', telemetryEnabled: true, telemetryDir: dir }).config,
+      {
+        fetchImpl: async () => {
+          calls += 1
+          return {
+            ok: true,
+            status: 200,
+            async text() {
+              return JSON.stringify({
+                answers: { op: { choice: 'a', confidence: 0.9, probabilities: { a: 0.9, b: 0.1 } } },
+                usage: { input_tokens: 3 },
+              })
+            },
+          }
+        },
+      },
+    )
+    const req = { label: 'cerebellum.step', state: { g: 1 }, questions: { op: { criteria: ['a', 'b'] } } }
+
+    await client.decide(req)
+    await client.decide(req)
+    await flush()
+
+    assert.equal(calls, 1, 'lan hai phai lay tu cache')
+    const rows = readFileSync(join(dir, 'telemetry.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    assert.equal(rows.length, 2, 'moi lan goi phai co mot dong, ke ca cache hit')
+    assert.equal(rows[1].outcome, 'CACHE_HIT')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('INVALID_PROPOSAL KHONG kich hoat cooldown', async () => {
+  let calls = 0
+  const client = createJevClient(
+    validateConfig({ apiKey: 'k', errorStreak: 2, errorCooldownMs: 60000, telemetryEnabled: false }).config,
+    {
+      fetchImpl: async () => {
+        calls += 1
+        // argmax lech choice -> INVALID_PROPOSAL, khong phai loi mang
+        return {
+          ok: true,
+          status: 200,
+          async text() {
+            return JSON.stringify({
+              answers: { op: { choice: 'a', confidence: 0.9, probabilities: { a: 0.1, b: 0.9 } } },
+            })
+          },
+        }
+      },
+    },
+  )
+
+  for (let i = 0; i < 3; i += 1) {
+    const r = await client.decide({
+      label: 't',
+      state: { i },
+      questions: { op: { criteria: ['a', 'b'] } },
+    })
+    assert.equal(r.degraded, 'INVALID_PROPOSAL', `lan ${i + 1} phai la INVALID_PROPOSAL`)
+  }
+  assert.equal(calls, 3, 'ca ba lan deu phai goi mang: khong duoc vao cooldown')
+})
+
+test('loi mang that su VAN kich hoat cooldown', async () => {
+  const client = createJevClient(
+    validateConfig({ apiKey: 'k', errorStreak: 2, errorCooldownMs: 60000, telemetryEnabled: false }).config,
+    { fetchImpl: async () => { throw new Error('mang hong') } },
+  )
+  await client.decide({ label: 't', state: { i: 1 }, questions: {} })
+  await client.decide({ label: 't', state: { i: 2 }, questions: {} })
+  const third = await client.decide({ label: 't', state: { i: 3 }, questions: {} })
+  assert.equal(third.degraded, 'COOLDOWN')
+})
