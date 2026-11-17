@@ -127,7 +127,7 @@ gh api -X PUT repos/AivoraLab/aivora-harness/pulls/<n>/merge \
 
 **Không có mạng tới TypeSafe và không có API key.** Mọi đường mạng chỉ được test bằng `fetchImpl` giả.
 
-**Không spawn được tiến trình con từ Node.** Vì vậy guard `load` dùng `import()` thay `node --check`, và không có script Node nào gọi `gh`/`git` được — phải gọi ở shell.
+**Không spawn được tiến trình con từ Node.** `execFileSync('git')` trả `EPERM`, nên guard `load` dùng `import()` thay `node --check`, và không có script Node nào **trông cậy được** vào việc gọi `gh`/`git` — phải gọi ở shell. Guard `hygiene` có gọi `git` nhưng bắt buộc phải có nhánh dự phòng cho trường hợp đó.
 
 ---
 

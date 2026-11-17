@@ -82,8 +82,8 @@ Tóm tắt ≤ 40 dòng: (a)... (b)... (c)... và đường dẫn file kết qu�
 2. **Bắt trích `file:dòng`.** Đây là thứ khiến báo cáo kiểm chứng được thay vì
    nghe hợp lý.
 3. **Cho phép nói "không biết".** Nếu không, agent sẽ lấp chỗ trống bằng suy đoán
-   nghe rất tự tin. Đợt 2 có 4/6 báo cáo kết thúc bằng mục "KHÔNG XÁC ĐỊNH ĐƯỢC"
-   — đó là dấu hiệu tốt, không phải báo cáo thiếu.
+   nghe rất tự tin. Đợt 2 có 4/6 báo cáo **có** mục "KHÔNG XÁC ĐỊNH ĐƯỢC" (chỉ
+   2/6 đặt nó ở cuối) — đó là dấu hiệu tốt, không phải báo cáo thiếu.
 4. **Giới hạn độ dài trả về, nhưng cho ghi file dài.** Trả về ngắn để không ngốn
    context của bạn; file dài để giữ chi tiết khi cần tra.
 
@@ -209,7 +209,8 @@ cũng chính vòng đó có một phát hiện chỉ đúng một phần. Luật
 
 Các bẫy về *bằng chứng* nằm ở §4; mục này chỉ ghi bẫy *môi trường, công cụ và
 guard*. Phần môi trường trùng với `AGENTS.md` §4 là có chủ ý: bản ngắn ở đó để
-quét nhanh, bản ở đây kèm cách xử lý cụ thể.
+quét nhanh, bản ở đây chi tiết hơn về cách xử lý. Vài mục chỉ có ở `AGENTS.md` §4
+(`pnpm` hỏng, không có mạng/API key) — đừng coi mục này là đầy đủ hơn.
 
 **Môi trường**
 
@@ -230,7 +231,8 @@ quét nhanh, bản ở đây kèm cách xử lý cụ thể.
 
 **Guard**
 
-- Trên CI guard quét **file trong git**. Ở máy này `git` không chạy được từ Node,
+- Trên CI guard quét **file trong git**; file bị ignore vẫn nằm trên đĩa là trạng
+  thái đúng, không phải vi phạm. Ở máy này `git` không chạy được từ Node,
   nên guard rơi vào nhánh filesystem — và nhánh đó **không được** bỏ qua chính
   những thư mục nó phải kiểm. Đây từng là một lỗ thật.
 - Guard phải so **từng đoạn đường dẫn**, không chỉ tên file — nếu chỉ so tên file
@@ -256,6 +258,7 @@ quét nhanh, bản ở đây kèm cách xử lý cụ thể.
 - [ ] Một agent **độc lập** đã tái lập từ đầu và báo ĐÚNG/SAI từng tuyên bố
 - [ ] Reviewer đã **đột biến** code và test đỏ lên
 - [ ] Reviewer vòng hai xác nhận các phát hiện đã đóng, và không có hồi quy
+- [ ] Mọi thay đổi **sau** vòng hai đã qua thêm một vòng nữa, hoặc lý do bỏ qua đã ghi vào biên bản
 - [ ] `npm test` **0 fail** ở cả hai chế độ, và **0 skip** ở chế độ có biến môi trường
 - [ ] `npm run guards` 4/4
 - [ ] CI xanh trên ubuntu **và** windows
@@ -276,14 +279,22 @@ quét nhanh, bản ở đây kèm cách xử lý cụ thể.
 | 9 | cơ chế | test đo thẳng handler của cost-meter + thứ tự waterfall | bằng chứng thật cho tiêu chí 2 |
 | 10 | **kiểm toán** | tái lập từ đầu, bảo nó bác bỏ | **bác bỏ bằng chứng đầu tiên của tôi** |
 | 11 | reviewer v1 | 7 phát hiện, có đột biến | 2 lỗ hổng test + 1 bug thật |
-| 12 | fix (a) | sửa `index.js`, `run.ps1`, `src/jev`, guard, test | 6 phát hiện đóng |
-| 13 | fix (b) | sửa nốt 3 nit của vòng hai | biến môi trường shell cha, comment, số liệu PR |
+| 12 | fix (a) | sửa `index.js`, `run.ps1`, `src/jev`, guard, test | 6/7 phát hiện đóng (#5 đóng một phần) |
+| 13 | fix (b) | sửa 3 trong 4 nit của vòng hai | biến môi trường shell cha, comment, số liệu PR |
 | 11 | reviewer v2 | cùng reviewer, xác nhận đóng + tìm hồi quy | 4 nit, không hồi quy |
 
 Ô "12" và "13" là hai đợt sửa nối tiếp trên cùng nhánh; reviewer v2 giữ nguyên số
 11 vì là cùng một agent được gọi lại.
 
-Điều đáng chú ý nhất: **agent số 10 mới là người cứu kết quả.** Không có nó, tôi
+**Một chỗ Đợt 2 đã vi phạm chính playbook này:** sau vòng hai, tôi sửa 3 nit rồi
+merge luôn mà **không gọi lại reviewer lần thứ ba**. `822cdb5` chạm vào `run.ps1`
+và `src/jev/index.js` — đúng phần mà checklist §7 đòi phải được reviewer xác
+nhận. Kết quả không sai (reviewer vòng hai đã nêu đúng 3 nit đó), nhưng quy trình
+thì sai, và nó chỉ được phát hiện vì chính reviewer đọc lại tài liệu này. Luật bổ
+sung: **mọi thay đổi sau vòng hai đều phải qua một vòng nữa; nếu bỏ qua, ghi lý do
+vào biên bản.**
+
+Điều đáng chú ý thứ hai: **agent số 10 mới là người cứu kết quả.** Không có nó, tôi
 đã merge một bằng chứng luôn đúng. Chi phí của nó là một lần gọi; giá trị là toàn
 bộ tiêu chí 2.
 
