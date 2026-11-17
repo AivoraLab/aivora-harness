@@ -10,7 +10,10 @@
   },
   "scripts": {
     "test": "node --test --test-isolation=none \"test/**/*.test.js\"",
-    "test:watch": "node --test --watch --test-isolation=none \"test/**/*.test.js\""
+    "test:watch": "node --test --watch --test-isolation=none \"test/**/*.test.js\"",
+    "test:ci": "node --test \"test/**/*.test.js\"",
+    "guards": "node tools/guards/run.mjs",
+    "verify": "node tools/guards/run.mjs && node --test --test-isolation=none \"test/**/*.test.js\""
   },
   "exports": {
     ".": "./index.js",

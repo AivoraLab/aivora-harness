@@ -61,6 +61,7 @@ Mặc định trong `cordis.patch.yml`:
 | `requestBudgetTokens` | `48000` | Ngân sách cho câu hỏi |
 | `telemetryEnabled` | `true` | Ghi telemetry |
 | `telemetryDir` | `""` | Thư mục ghi; rỗng = `<home>/.dsh/plugins/aivora-harness` |
+| `telemetryRotateBytes` | `20971520` | Ngưỡng xoay vòng file telemetry (20 MB) |
 | `thresholds` | xem dưới | **Dành cho L1, hiện chưa có tác dụng**: `escalate` 0.5, `externalWriteMin` 0.6, `ambiguityGate` 0.4 |
 
 **Cấu hình sai không làm hỏng profile.** Validator thu hồi giá trị mặc định và ghi cảnh báo, không ném lỗi.
