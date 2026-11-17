@@ -16,7 +16,7 @@ git status --short
 
 Đọc thêm `README.md` và `docs/DETAIL.md`. Nếu đợt bạn định làm đang bị khoá bởi một cổng chưa qua, **đừng nhảy cóc** — hãy làm cổng đó trước hoặc báo lại.
 
-Trước khi mở một đợt mới, đọc **`docs/PLAYBOOK.md`**. File đó ràng buộc *cách* làm: chia agent thế nào, prompt ra sao, kỷ luật bằng chứng, và những cạm bẫy đã thật sự gây lỗi. Nó bổ sung cho file này, không thay thế: phần cạm bẫy ở §4 dưới đây là bản ngắn để quét nhanh, playbook là bản đầy đủ kèm cách xử lý.
+Trước khi mở một đợt mới, đọc **`docs/PLAYBOOK.md`**. File đó ràng buộc *cách* làm: chia agent thế nào, prompt ra sao, kỷ luật bằng chứng, và những cạm bẫy đã thật sự gây lỗi. Hai file bổ sung nhau, **không file nào đầy đủ một mình**: §4 dưới đây là bản ngắn để quét nhanh, playbook đi sâu hơn ở một số mục — nhưng riêng `git push`/`gh pr merge` thì §4 ở đây có lệnh mẫu đầy đủ hơn.
 
 ---
 

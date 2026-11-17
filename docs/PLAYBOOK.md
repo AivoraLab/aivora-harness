@@ -171,9 +171,10 @@ làm nó xảy ra". Đợt 2 có `positive-control.js` — cùng chặn seam, nh
 đúng một chunk. Nhờ nó mới chứng minh được sự im lặng là do thiết kế, không do
 thành phần kia hỏng.
 
-**Nợ đã biết:** đối chứng dương duy nhất của repo hiện cần biến môi trường, nên
-trên CI nó **skip** — tức là đúng cái bẫy mà §7 cấm. Phải thêm một đối chứng
-không cần biến môi trường ở đợt sau.
+**Nợ đã biết:** đối chứng dương **cho tuyên bố cost-meter** hiện cần biến môi
+trường, nên trên CI nó **skip** — tức là đúng cái bẫy mà §7 cấm. Phải thêm một
+đối chứng không cần biến môi trường ở đợt sau. (Các đối chứng dương khác trong
+`test/spikes/synthetic-stream.test.js` thì không cần env, nên chúng chạy trên CI.)
 
 ---
 
@@ -208,9 +209,10 @@ cũng chính vòng đó có một phát hiện chỉ đúng một phần. Luật
 ## 6. Cạm bẫy môi trường và công cụ
 
 Các bẫy về *bằng chứng* nằm ở §4; mục này chỉ ghi bẫy *môi trường, công cụ và
-guard*. Phần môi trường trùng với `AGENTS.md` §4 là có chủ ý: bản ngắn ở đó để
-quét nhanh, bản ở đây chi tiết hơn về cách xử lý. Vài mục chỉ có ở `AGENTS.md` §4
-(`pnpm` hỏng, không có mạng/API key) — đừng coi mục này là đầy đủ hơn.
+guard*. Phần môi trường trùng với `AGENTS.md` §4 là có chủ ý, và **không bên nào
+đầy đủ hơn bên nào**: `AGENTS.md` §4 có lệnh mẫu cho `git push`/`gh pr merge` và
+hai mục chỉ có ở đó (`pnpm` hỏng, không có mạng/API key); mục này đi sâu hơn ở
+nhánh filesystem của guard và ở các bẫy test.
 
 **Môi trường**
 
@@ -273,7 +275,7 @@ quét nhanh, bản ở đây chi tiết hơn về cách xử lý. Vài mục ch�
 
 | # | Agent | Việc | Kết quả |
 |---|---|---|---|
-| 1–6 | recon | 6 hệ con của DSH, mỗi agent một vùng | 6 báo cáo 35–56 KB, mọi khẳng định có `file:dòng` |
+| 1–6 | recon | 6 hệ con của DSH, mỗi agent một vùng | 6 báo cáo 35–56 KB; phần lớn khẳng định có `file:dòng`, nhưng vẫn có câu không trích nguồn |
 | 7 | test | bộ test cho plugin, gồm chạy chunk qua accumulator + assembler **thật** | tìm ra 1 bug config |
 | 8 | harness | `run.ps1` + `overlay.mjs`, 4 thí nghiệm | phát hiện cách chạy headless không cần cài gì |
 | 9 | cơ chế | test đo thẳng handler của cost-meter + thứ tự waterfall | bằng chứng thật cho tiêu chí 2 |
@@ -289,10 +291,10 @@ quét nhanh, bản ở đây chi tiết hơn về cách xử lý. Vài mục ch�
 **Một chỗ Đợt 2 đã vi phạm chính playbook này:** sau vòng hai, tôi sửa 3 nit rồi
 merge luôn mà **không gọi lại reviewer lần thứ ba**. `822cdb5` chạm vào `run.ps1`
 và `src/jev/index.js` — đúng phần mà checklist §7 đòi phải được reviewer xác
-nhận. Kết quả không sai (reviewer vòng hai đã nêu đúng 3 nit đó), nhưng quy trình
-thì sai, và nó chỉ được phát hiện vì chính reviewer đọc lại tài liệu này. Luật bổ
-sung: **mọi thay đổi sau vòng hai đều phải qua một vòng nữa; nếu bỏ qua, ghi lý do
-vào biên bản.**
+nhận. Ba nit đó đã được reviewer **nêu**, nhưng **bản sửa** thì chưa ai kiểm độc
+lập — đúng chỗ §0.3 nói là không được phép. Quy trình sai, và nó chỉ được phát
+hiện vì chính reviewer đọc lại tài liệu này. Luật bổ sung: **mọi thay đổi sau
+vòng hai đều phải qua một vòng nữa; nếu bỏ qua, ghi lý do vào biên bản.**
 
 Điều đáng chú ý thứ hai: **agent số 10 mới là người cứu kết quả.** Không có nó, tôi
 đã merge một bằng chứng luôn đúng. Chi phí của nó là một lần gọi; giá trị là toàn
