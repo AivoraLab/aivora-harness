@@ -1,0 +1,54 @@
+name: ci
+
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+
+permissions: { contents: read }
+
+# Push moi len mot pull request huy lan chay cu; lan chay tay va tren main van chay doc lap.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  static:
+    name: static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      # Guard chay truoc test: no kiem tra hop dong bundle, hang rao tai lieu,
+      # va su khop giua tai lieu voi code — re hon nhieu so voi mot test that bai.
+      - name: repository guards
+        run: node tools/guards/run.mjs
+      - name: verify working tree is clean
+        run: git diff --exit-code
+
+  test:
+    name: test (${{ matrix.label }})
+    needs: static
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, label: ubuntu-latest }
+          - { os: windows-latest, label: windows-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      # Giu nguyen byte LF da commit tren moi nen tang, ke ca Windows.
+      - name: preserve repository line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      # Chay test voi tien trinh con that su (khong --test-isolation=none):
+      # tren runner khong bi chan spawn, nen day moi la cau hinh that.
+      - name: test
+        run: node --test "test/**/*.test.js"
