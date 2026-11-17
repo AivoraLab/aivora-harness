@@ -1,0 +1,20 @@
+# aivora-spike-synthetic-stream - bundle patch.
+#
+# Spike chi mount MOT row, mac dinh TAT (`enabled: false`). Bat bang cach sua
+# config hoac bang mot overlay `--patch` rieng, khong sua file nay.
+#
+# Khong dat row nay trong `cordis.patch.yml` cua bundle chinh: no la thu nghiem,
+# khong phai san pham.
+- insert:
+    - id: aivora-spike-synthetic-stream
+      name: 'aivora-spike-synthetic-stream'
+      config:
+        enabled: false
+        plan: tool-then-text
+        toolName: read
+        toolArguments:
+          file_path: package.json
+        finalText: '[aivora-spike] synthetic stream complete'
+        maxInterventions: 2
+        sessionAllowList: []
+        logPath: ''

@@ -20,7 +20,12 @@ docs/aivora-harness.html
 /_drafts/
 /_research/
 /notes/
-/spikes/
+# `/spikes/*` chỉ chặn con trực tiếp, để một spike có chủ đích vẫn vào được
+# repo: `/spikes/synthetic-stream/` là bằng chứng P0 (Đợt 2), thuộc về remote
+# và phải review được trong PR. Mọi thư mục khác dưới `spikes/` vẫn bị chặn.
+# Tài liệu cấm thật sự vẫn bị guard `hygiene` bắt ở CI, độc lập với tệp này.
+/spikes/*
+!/spikes/synthetic-stream/
 /scratch/
 *.local.md
 *.draft.md

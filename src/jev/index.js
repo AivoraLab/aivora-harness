@@ -191,7 +191,14 @@ export function apply(ctx, rawConfig) {
 
   const service = createJevClient(config, { logger })
   ctx.provide('aivoraJev', service)
-  ctx.on('dispose', () => service.dispose())
+  // `ctx.on('dispose', ...)` KHONG phai API cua cordis: `'dispose'` khong phai
+  // ten event nao duoc phat. Da kiem hai duong — grep toan bo 1186 file
+  // @deepseek-ai cua ban cai (khong co cho nao `emit('dispose')`), va mot probe
+  // mount vao runtime that (`ctx.effect` chay, `ctx.on('dispose')` khong chay).
+  // Listener dang ky nhu vay khong bao gio chay, nen `service.dispose()` khong
+  // duoc goi khi go plugin — cache khong duoc giai phong.
+  // `ctx.effect` moi la co che dung: chay ngay, thu disposer, go khi fiber unload.
+  ctx.effect(() => () => service.dispose(), 'aivora-jev: service dispose')
 
   logger?.info?.('aivora-jev: service aivoraJev da duoc cung cap')
   return service

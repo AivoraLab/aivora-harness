@@ -1,0 +1,21 @@
+{
+  "name": "aivora-spike-synthetic-stream",
+  "version": "0.0.0",
+  "private": true,
+  "description": "P0 spike: serve a synthetic tool-call stream over the llm/stream waterfall, with no network call.",
+  "type": "module",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "license": "Apache-2.0"
+}
