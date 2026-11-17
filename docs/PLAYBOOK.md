@@ -44,7 +44,7 @@ Pha 1 không được bỏ. Nếu bạn không viết được câu "nếu câu 
 
 ### Vì sao phải chia
 
-Sáu báo cáo Đợt 2 dài 40–70 KB mỗi cái. Một agent ôm cả sáu sẽ cạn context giữa
+Sáu báo cáo Đợt 2 nặng 35–56 KB mỗi cái. Một agent ôm cả sáu sẽ cạn context giữa
 đường và bắt đầu tóm tắt bằng phỏng đoán thay vì trích dẫn. Chia nhỏ không phải
 để nhanh — để **mỗi báo cáo còn đủ chỗ trích code**.
 
@@ -82,8 +82,8 @@ Tóm tắt ≤ 40 dòng: (a)... (b)... (c)... và đường dẫn file kết qu�
 2. **Bắt trích `file:dòng`.** Đây là thứ khiến báo cáo kiểm chứng được thay vì
    nghe hợp lý.
 3. **Cho phép nói "không biết".** Nếu không, agent sẽ lấp chỗ trống bằng suy đoán
-   nghe rất tự tin. Mọi báo cáo Đợt 2 đều có mục "KHÔNG XÁC ĐỊNH ĐƯỢC", và đó là
-   dấu hiệu tốt.
+   nghe rất tự tin. Đợt 2 có 4/6 báo cáo kết thúc bằng mục "KHÔNG XÁC ĐỊNH ĐƯỢC"
+   — đó là dấu hiệu tốt, không phải báo cáo thiếu.
 4. **Giới hạn độ dài trả về, nhưng cho ghi file dài.** Trả về ngắn để không ngốn
    context của bạn; file dài để giữ chi tiết khi cần tra.
 
@@ -171,6 +171,10 @@ làm nó xảy ra". Đợt 2 có `positive-control.js` — cùng chặn seam, nh
 đúng một chunk. Nhờ nó mới chứng minh được sự im lặng là do thiết kế, không do
 thành phần kia hỏng.
 
+**Nợ đã biết:** đối chứng dương duy nhất của repo hiện cần biến môi trường, nên
+trên CI nó **skip** — tức là đúng cái bẫy mà §7 cấm. Phải thêm một đối chứng
+không cần biến môi trường ở đợt sau.
+
 ---
 
 ## 5. Cách gọi reviewer
@@ -201,9 +205,11 @@ cũng chính vòng đó có một phát hiện chỉ đúng một phần. Luật
 
 ---
 
-## 6. Cạm bẫy kỹ thuật đã thật sự gặp
+## 6. Cạm bẫy môi trường và công cụ
 
-Ghi lại để không ai phải phát hiện lại.
+Các bẫy về *bằng chứng* nằm ở §4; mục này chỉ ghi bẫy *môi trường, công cụ và
+guard*. Phần môi trường trùng với `AGENTS.md` §4 là có chủ ý: bản ngắn ở đó để
+quét nhanh, bản ở đây kèm cách xử lý cụ thể.
 
 **Môi trường**
 
@@ -211,8 +217,9 @@ Ghi lại để không ai phải phát hiện lại.
   lỗi ứng dụng.
 - `node --test` cần `--test-isolation=none` ở máy local; trên CI thì ngược lại.
   Vì thế có hai script: `npm test` và `npm run test:ci`.
-- Node không spawn được tiến trình con trong sandbox. Mọi driver gọi `git`/`gh`
-  phải là PowerShell, không phải Node.
+- Trong sandbox này Node **không** spawn được tiến trình con — `execFileSync('git')`
+  trả `EPERM`. Vì vậy mọi công cụ cần gọi `git`/`gh` phải có nhánh dự phòng, và
+  driver nên viết bằng PowerShell. Đừng dựa vào việc Node gọi được `git`.
 - `git push` lỗi `schannel: SEC_E_NO_CREDENTIALS`. Đổi backend TLS sang OpenSSL và
   truyền token qua biến môi trường `GIT_CONFIG_*`, không ghi vào `.git/config`.
 - `gh pr merge` cũng lỗi vì nó gọi git nội bộ. Dùng API.
@@ -221,17 +228,15 @@ Ghi lại để không ai phải phát hiện lại.
 - Sau mỗi lần ghi file, chạy `node --check` và quét ký tự lạ. Garbage token đã
   xuất hiện nhiều lần trong dự án này.
 
-**Guard và CI**
+**Guard**
 
-- Guard chỉ quét **file trong git**. File bị ignore vẫn nằm trên đĩa là đúng.
-- Guard so **từng đoạn đường dẫn**, không chỉ tên file — nếu chỉ so tên file thì
-  một thư mục bị cấm lồng sâu sẽ lọt.
-- Khi không gọi được `git` (sandbox), guard rơi vào nhánh filesystem. Nhánh đó
-  **không được** bỏ qua chính những thư mục nó phải kiểm — đây từng là một lỗ thật.
-- Test cần biến môi trường thì trên CI sẽ **skip**, tức là mù. Mọi ràng buộc quan
-  trọng phải có ít nhất một test **không** cần biến môi trường.
-- Thu hẹp phạm vi một luật `.gitignore` là mở một lỗ. Nếu buộc phải làm, phải
-  tăng cường guard tương ứng trong **cùng** PR.
+- Trên CI guard quét **file trong git**. Ở máy này `git` không chạy được từ Node,
+  nên guard rơi vào nhánh filesystem — và nhánh đó **không được** bỏ qua chính
+  những thư mục nó phải kiểm. Đây từng là một lỗ thật.
+- Guard phải so **từng đoạn đường dẫn**, không chỉ tên file — nếu chỉ so tên file
+  thì một thư mục bị cấm lồng sâu sẽ lọt.
+- Hạn chế đã biết, chưa sửa: trong nhánh filesystem, guard so `.gitignore` theo
+  gốc, nên một file như `spikes/x/telemetry.jsonl` tuy đã bị ignore vẫn bị báo.
 
 **Test**
 
@@ -246,13 +251,15 @@ Ghi lại để không ai phải phát hiện lại.
 ## 7. Checklist bắt buộc trước khi merge
 
 - [ ] Câu hỏi cổng của đợt được trả lời, và câu trả lời có **bằng chứng ở tầng cơ chế hoặc tầng thứ tự**, không chỉ tầng quan sát
-- [ ] Có **đối chứng dương** cho mọi tuyên bố "X không xảy ra"
+- [ ] Có **đối chứng dương** cho mọi tuyên bố "X không xảy ra", và đối chứng đó **chạy được trên CI** (không phụ thuộc biến môi trường)
+- [ ] Mọi ràng buộc quan trọng có ít nhất một test **không** cần biến môi trường
 - [ ] Một agent **độc lập** đã tái lập từ đầu và báo ĐÚNG/SAI từng tuyên bố
 - [ ] Reviewer đã **đột biến** code và test đỏ lên
 - [ ] Reviewer vòng hai xác nhận các phát hiện đã đóng, và không có hồi quy
-- [ ] `npm test` xanh ở **cả hai** chế độ (có và không có biến môi trường)
+- [ ] `npm test` **0 fail** ở cả hai chế độ, và **0 skip** ở chế độ có biến môi trường
 - [ ] `npm run guards` 4/4
 - [ ] CI xanh trên ubuntu **và** windows
+- [ ] Nếu có thu hẹp phạm vi một luật `.gitignore`, guard tương ứng đã được làm chặt **trong cùng PR**
 - [ ] Mọi kết luận bị rút lại đã ghi vào biên bản, kèm lý do
 - [ ] Giới hạn đã ghi rõ: cái gì **chưa** kiểm được
 - [ ] Báo cáo đã đăng vào issue nhật ký
@@ -263,14 +270,18 @@ Ghi lại để không ai phải phát hiện lại.
 
 | # | Agent | Việc | Kết quả |
 |---|---|---|---|
-| 1–6 | recon | 6 hệ con của DSH | 6 báo cáo 40–70 KB, mọi khẳng định có `file:dòng` |
-| 7 | test | 22 test, gồm chạy chunk qua accumulator + assembler **thật** | tìm ra 1 bug config |
+| 1–6 | recon | 6 hệ con của DSH, mỗi agent một vùng | 6 báo cáo 35–56 KB, mọi khẳng định có `file:dòng` |
+| 7 | test | bộ test cho plugin, gồm chạy chunk qua accumulator + assembler **thật** | tìm ra 1 bug config |
 | 8 | harness | `run.ps1` + `overlay.mjs`, 4 thí nghiệm | phát hiện cách chạy headless không cần cài gì |
-| 9 | cơ chế | 5 test đo thẳng handler của cost-meter + thứ tự waterfall | bằng chứng thật cho tiêu chí 2 |
+| 9 | cơ chế | test đo thẳng handler của cost-meter + thứ tự waterfall | bằng chứng thật cho tiêu chí 2 |
 | 10 | **kiểm toán** | tái lập từ đầu, bảo nó bác bỏ | **bác bỏ bằng chứng đầu tiên của tôi** |
 | 11 | reviewer v1 | 7 phát hiện, có đột biến | 2 lỗ hổng test + 1 bug thật |
-| 12–13 | fix | đóng phát hiện | 4 lỗi + 1 guard được làm chặt |
-| 11 | reviewer v2 | xác nhận đóng + tìm hồi quy | 4 nit, không hồi quy |
+| 12 | fix (a) | sửa `index.js`, `run.ps1`, `src/jev`, guard, test | 6 phát hiện đóng |
+| 13 | fix (b) | sửa nốt 3 nit của vòng hai | biến môi trường shell cha, comment, số liệu PR |
+| 11 | reviewer v2 | cùng reviewer, xác nhận đóng + tìm hồi quy | 4 nit, không hồi quy |
+
+Ô "12" và "13" là hai đợt sửa nối tiếp trên cùng nhánh; reviewer v2 giữ nguyên số
+11 vì là cùng một agent được gọi lại.
 
 Điều đáng chú ý nhất: **agent số 10 mới là người cứu kết quả.** Không có nó, tôi
 đã merge một bằng chứng luôn đúng. Chi phí của nó là một lần gọi; giá trị là toàn

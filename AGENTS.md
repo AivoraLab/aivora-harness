@@ -16,7 +16,7 @@ git status --short
 
 Đọc thêm `README.md` và `docs/DETAIL.md`. Nếu đợt bạn định làm đang bị khoá bởi một cổng chưa qua, **đừng nhảy cóc** — hãy làm cổng đó trước hoặc báo lại.
 
-Trước khi mở một đợt mới, đọc **`docs/PLAYBOOK.md`**. File đó ràng buộc *cách* làm: chia agent thế nào, prompt ra sao, kỷ luật bằng chứng, và những cạm bẫy đã thật sự gây lỗi. Nó không lặp lại file này.
+Trước khi mở một đợt mới, đọc **`docs/PLAYBOOK.md`**. File đó ràng buộc *cách* làm: chia agent thế nào, prompt ra sao, kỷ luật bằng chứng, và những cạm bẫy đã thật sự gây lỗi. Nó bổ sung cho file này, không thay thế: phần cạm bẫy ở §4 dưới đây là bản ngắn để quét nhanh, playbook là bản đầy đủ kèm cách xử lý.
 
 ---
 
@@ -134,7 +134,7 @@ gh api -X PUT repos/AivoraLab/aivora-harness/pulls/<n>/merge \
 ## 5. Ranh giới cứng
 
 - **Không bao giờ commit:** `agnes-harness/`, `RESEARCH-AGNES-TO-DSH.md`, `PLUGIN-INTEGRATION-MAP.md`, `*.html`, `.agent/`, `telemetry.jsonl`. Đây là yêu cầu gốc của dự án. `git add -f` cũng bị guard `hygiene` chặn ở CI.
-- **Không sửa `.gitignore` để cho tài liệu lọt qua.** Nếu cần thêm loại tài liệu mới, thêm vào danh sách chặn.
+- **Không sửa `.gitignore` để cho tài liệu bị cấm lọt qua.** Nếu cần thêm loại tài liệu mới, thêm vào danh sách chặn. Đã có một ngoại lệ được chấp nhận (Đợt 2): `/spikes/` được thu hẹp thành `/spikes/*` cộng `!/spikes/synthetic-stream/` để đúng một spike vào repo. Ngoại lệ đó hợp lệ vì nó **không** mở đường cho tài liệu bị cấm, và guard `hygiene` đã được làm chặt hơn **trong cùng PR**. Mọi thay đổi `.gitignore` khác phải kèm việc làm chặt guard tương ứng, nếu không thì bị coi là làm yếu hàng rào.
 - **Không làm yếu guard để CI xanh.** Sửa nguyên nhân, không sửa thước đo.
 - **Không import `@deepseek-ai/*`.** Profile chỉ có ba gói host; import gói khác sẽ làm bundle gãy lúc cài. Chỉ dùng `ctx` được truyền vào và thư viện chuẩn Node.
 - **Không thêm dependency hay build step.** Bundle phải cài được bằng đường dẫn thư mục mà không cần cài gì.
