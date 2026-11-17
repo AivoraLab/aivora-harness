@@ -16,6 +16,8 @@ git status --short
 
 Đọc thêm `README.md` và `docs/DETAIL.md`. Nếu đợt bạn định làm đang bị khoá bởi một cổng chưa qua, **đừng nhảy cóc** — hãy làm cổng đó trước hoặc báo lại.
 
+Trước khi mở một đợt mới, đọc **`docs/PLAYBOOK.md`**. File đó ràng buộc *cách* làm: chia agent thế nào, prompt ra sao, kỷ luật bằng chứng, và những cạm bẫy đã thật sự gây lỗi. Nó không lặp lại file này.
+
 ---
 
 ## 1. Mô hình đợt và cổng
@@ -159,6 +161,7 @@ Một việc chỉ được coi là xong khi **tất cả** đúng:
 | Loại | Ở đâu | Có push? |
 |---|---|---|
 | Hướng dẫn agent | `AGENTS.md` (file này) | Có |
+| Phương pháp làm việc | `docs/PLAYBOOK.md` | Có |
 | Hướng dẫn người dùng | `README.md`, `docs/DETAIL.md` | Có |
 | Kế hoạch đợt, báo cáo tiến độ | `.agent/report/` | **Không** |
 | Nghiên cứu nội bộ | `docs/RESEARCH-*.md`, `docs/PLUGIN-*.md` | **Không** |
