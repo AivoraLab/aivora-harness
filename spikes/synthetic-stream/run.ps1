@@ -154,14 +154,13 @@ if (-not (Test-Path -LiteralPath $OverlayPath)) { throw "run.ps1: overlay.mjs kh
 $hadApiKey = [bool]$env:DEEPSEEK_API_KEY
 # Giu lai gia tri goc de tra lai trong `finally`. Script khong duoc phep de lai
 # dau vet len phien shell cua nguoi dung.
+#
+# Chi DOC o day, khong DOI: moi thao tac doi moi truong nam trong `try` ben
+# duoi. Neu doi o day thi mot loi o phan chuan bi (validate tham so, sinh
+# overlay) se thoat script ma khong qua `finally`, va key cua shell cha bien mat.
 $previousHome = $env:DSH_HOME
 $previousTelemetry = $env:DSH_TELEMETRY_DISABLED
 $previousApiKey = $env:DEEPSEEK_API_KEY
-$env:DSH_HOME = $DshHome
-$env:DSH_TELEMETRY_DISABLED = '1'
-# Xoa key khoi moi truong con: neu turn van chay duoc thi do la bang chung
-# khong co duong nao toi provider.
-Remove-Item Env:DEEPSEEK_API_KEY -ErrorAction SilentlyContinue
 
 # -- Lenh that -----------------------------------------------------------------
 $dshArgs = @(
@@ -213,6 +212,14 @@ Write-Host "run.ps1: evidence=$EvidenceDir"
 $startedAt = (Get-Date).ToUniversalTime()
 Push-Location $RepoRoot
 try {
+    # Doi moi truong PHAI nam trong `try`: chi khi do moi bao dam `finally`
+    # khoi phuc duoc, ke ca khi lenh ben duoi nem.
+    $env:DSH_HOME = $DshHome
+    $env:DSH_TELEMETRY_DISABLED = '1'
+    # Xoa key khoi moi truong con: neu turn van chay duoc thi do la bang chung
+    # khong co duong nao toi provider.
+    Remove-Item Env:DEEPSEEK_API_KEY -ErrorAction SilentlyContinue
+
     # Vi sao phai boc qua cmd.exe thay vi `& $DshExe @args 1> $out 2> $err`:
     #
     # Windows PowerShell 5.1 bien moi dong stderr cua tien trinh native thanh
