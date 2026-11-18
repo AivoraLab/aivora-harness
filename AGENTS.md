@@ -16,6 +16,8 @@ git status --short
 
 Đọc thêm `README.md` và `docs/DETAIL.md`. Nếu đợt bạn định làm đang bị khoá bởi một cổng chưa qua, **đừng nhảy cóc** — hãy làm cổng đó trước hoặc báo lại.
 
+Trước khi mở một đợt mới, đọc **`docs/PLAYBOOK.md`**. File đó ràng buộc *cách* làm: chia agent thế nào, prompt ra sao, kỷ luật bằng chứng, và những cạm bẫy đã thật sự gây lỗi. Hai file bổ sung nhau, **không file nào đầy đủ một mình**: §4 dưới đây là bản ngắn để quét nhanh, playbook đi sâu hơn ở một số mục — nhưng riêng `git push`/`gh pr merge` thì §4 ở đây có lệnh mẫu đầy đủ hơn.
+
 ---
 
 ## 1. Mô hình đợt và cổng
@@ -125,14 +127,14 @@ gh api -X PUT repos/AivoraLab/aivora-harness/pulls/<n>/merge \
 
 **Không có mạng tới TypeSafe và không có API key.** Mọi đường mạng chỉ được test bằng `fetchImpl` giả.
 
-**Không spawn được tiến trình con từ Node.** Vì vậy guard `load` dùng `import()` thay `node --check`, và không có script Node nào gọi `gh`/`git` được — phải gọi ở shell.
+**Không spawn được tiến trình con từ Node.** `execFileSync('git')` trả `EPERM`, nên guard `load` dùng `import()` thay `node --check`, và không có script Node nào **trông cậy được** vào việc gọi `gh`/`git` — phải gọi ở shell. Guard `hygiene` có gọi `git` nhưng bắt buộc phải có nhánh dự phòng cho trường hợp đó.
 
 ---
 
 ## 5. Ranh giới cứng
 
 - **Không bao giờ commit:** `agnes-harness/`, `RESEARCH-AGNES-TO-DSH.md`, `PLUGIN-INTEGRATION-MAP.md`, `*.html`, `.agent/`, `telemetry.jsonl`. Đây là yêu cầu gốc của dự án. `git add -f` cũng bị guard `hygiene` chặn ở CI.
-- **Không sửa `.gitignore` để cho tài liệu lọt qua.** Nếu cần thêm loại tài liệu mới, thêm vào danh sách chặn.
+- **Không sửa `.gitignore` để cho tài liệu bị cấm lọt qua.** Nếu cần thêm loại tài liệu mới, thêm vào danh sách chặn. Đã có một ngoại lệ được chấp nhận (Đợt 2): `/spikes/` được thu hẹp thành `/spikes/*` cộng `!/spikes/synthetic-stream/` để đúng một spike vào repo. Ngoại lệ đó hợp lệ vì nó **không** mở đường cho tài liệu bị cấm, và guard `hygiene` đã được làm chặt hơn **trong cùng PR**. Mọi thay đổi `.gitignore` khác phải kèm việc làm chặt guard tương ứng, nếu không thì bị coi là làm yếu hàng rào.
 - **Không làm yếu guard để CI xanh.** Sửa nguyên nhân, không sửa thước đo.
 - **Không import `@deepseek-ai/*`.** Profile chỉ có ba gói host; import gói khác sẽ làm bundle gãy lúc cài. Chỉ dùng `ctx` được truyền vào và thư viện chuẩn Node.
 - **Không thêm dependency hay build step.** Bundle phải cài được bằng đường dẫn thư mục mà không cần cài gì.
@@ -159,6 +161,7 @@ Một việc chỉ được coi là xong khi **tất cả** đúng:
 | Loại | Ở đâu | Có push? |
 |---|---|---|
 | Hướng dẫn agent | `AGENTS.md` (file này) | Có |
+| Phương pháp làm việc | `docs/PLAYBOOK.md` | Có |
 | Hướng dẫn người dùng | `README.md`, `docs/DETAIL.md` | Có |
 | Kế hoạch đợt, báo cáo tiến độ | `.agent/report/` | **Không** |
 | Nghiên cứu nội bộ | `docs/RESEARCH-*.md`, `docs/PLUGIN-*.md` | **Không** |
