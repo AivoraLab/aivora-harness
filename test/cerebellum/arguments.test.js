@@ -1,8 +1,7 @@
 /**
- * Test cho argumentsValid: cong kiem tra tool-call co thuc thi duoc khong.
+ * Test cho argumentsValid: cong kiem tra mot tool-call co thuc thi duoc khong.
  *
- * Day la thu duoc dat o cong phuc vu, nen no la lop bao ve cuoi cung truoc
- * khi phat mot tool-call chac chan that bai.
+ * Day la lop bao ve cuoi cung truoc khi phat mot tool-call chac chan that bai.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -15,13 +14,16 @@ test('read can file_path', () => {
   assert.equal(argumentsValid('read', { file_path: 42 }), false)
 })
 
-test('write can ca file_path va content', () => {
+test('write can file_path, va content duoc phep rong', () => {
   assert.equal(argumentsValid('write', { file_path: 'a' }), false)
+  assert.equal(argumentsValid('write', { file_path: 'a', content: '' }), true)
   assert.equal(argumentsValid('write', { file_path: 'a', content: 'b' }), true)
+  assert.equal(argumentsValid('write', { file_path: 'a', content: 42 }), false)
 })
 
-test('edit can ca old_string va new_string', () => {
+test('edit can old_string va new_string, new_string duoc phep rong', () => {
   assert.equal(argumentsValid('edit', { file_path: 'a', old_string: 'b' }), false)
+  assert.equal(argumentsValid('edit', { file_path: 'a', old_string: 'b', new_string: '' }), true)
   assert.equal(argumentsValid('edit', { file_path: 'a', old_string: 'b', new_string: 'c' }), true)
 })
 
@@ -30,10 +32,12 @@ test('grep va glob can pattern', () => {
   assert.equal(argumentsValid('glob', {}), false)
 })
 
-test('web_search can query, web_fetch can url', () => {
+test('web_search can queries, web_fetch can url', () => {
+  // Ten tham so cua web_search la `queries`, khong phai `query`.
   assert.equal(argumentsValid('web_search', {}), false)
-  assert.equal(argumentsValid('web_search', { query: 'x' }), true)
-  assert.equal(argumentsValid('web_fetch', { query: 'x' }), false)
+  assert.equal(argumentsValid('web_search', { query: 'x' }), false)
+  assert.equal(argumentsValid('web_search', { queries: 'x' }), true)
+  assert.equal(argumentsValid('web_fetch', { queries: 'x' }), false)
   assert.equal(argumentsValid('web_fetch', { url: 'https://example.com' }), true)
 })
 
@@ -43,8 +47,7 @@ test('ten tool khong co trong bang thi TU CHOI (fail closed)', () => {
 })
 
 test('ten tool di theo prototype chain khong lam nem', () => {
-  // `REQUIRED_ARGS['constructor']` tung tra ve `Object` va `.every` nem.
-  // `TOOL_NAME_RE` chap nhan nhung ten nay, nen day la duong that.
+  // REQUIRED_ARGS['constructor'] tung tra ve Object va `.every` nem.
   for (const name of ['constructor', 'toString', 'hasOwnProperty', '__proto__', 'valueOf']) {
     assert.equal(argumentsValid(name, {}), false, `${name} phai bi tu choi`)
   }

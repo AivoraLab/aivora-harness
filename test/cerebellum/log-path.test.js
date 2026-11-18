@@ -1,9 +1,4 @@
-/**
- * logPath: mac dinh '' nghia la KHONG ghi.
- *
- * Doi lai thanh mot quyet dinh co chu y thi phai co test rieng: neu ai do doi
- * mac dinh, khong co gi khac bao.
- */
+// logPath: '' means no write. This test must catch a change of that default.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
@@ -28,31 +23,35 @@ function fakeCtx() {
   }
 }
 
-test('DEFAULTS.logPath la rong: mac dinh khong ghi', () => {
+test('DEFAULTS.logPath is empty', () => {
   assert.equal(DEFAULTS.logPath, '')
 })
 
-test('co logPath thi ghi bang chung armed ngay khi apply', () => {
+test('a given logPath writes an armed line', () => {
   const dir = mkdtempSync(join(tmpdir(), 'aivora-cerebellum-'))
   try {
     const path = join(dir, 'cerebellum.jsonl')
     apply(fakeCtx(), { enabled: true, enabledSessions: [SESSION], logPath: path })
 
-    const text = readFileSync(path, 'utf8')
-    const lines = text.trim().split('\n')
-    assert.equal(lines.length >= 1, true)
+    const lines = readFileSync(path, 'utf8').trim().split('\n')
     assert.equal(lines[0].includes('"event":"armed"'), true)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
-test('logPath rong thi khong tao file nao', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'aivora-cerebellum-'))
+test('empty logPath writes nothing into HOME', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aivora-home-'))
+  const savedProfile = process.env.USERPROFILE
+  const savedHome = process.env.HOME
   try {
+    process.env.USERPROFILE = dir
+    process.env.HOME = dir
     apply(fakeCtx(), { enabled: true, enabledSessions: [SESSION], logPath: '' })
     assert.deepEqual(readdirSync(dir), [])
   } finally {
+    process.env.USERPROFILE = savedProfile
+    process.env.HOME = savedHome
     rmSync(dir, { recursive: true, force: true })
   }
 })

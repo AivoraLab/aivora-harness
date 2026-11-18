@@ -1,4 +1,4 @@
-/**
+﻿/**
  * cerebellum/route.js - dinh tuyen mot buoc L1 (cerebellum).
  *
  * Module thuan: khong doc dia, khong doc mang, khong doc bien moi truong,
@@ -71,7 +71,7 @@ const TURN_END_VALUES = new Set([
 
 const TOOL_NAME_RE = /^[A-Za-z][A-Za-z0-9_.:-]*$/
 
-const SAFE_TOOL_PREFERENCE = ['read', 'grep', 'glob', 'list', 'ls', 'web_search', 'web_fetch']
+const SAFE_TOOL_PREFERENCE = ['read', 'grep', 'glob', 'web_search', 'web_fetch']
 
 const SAFE_TOOL_NAMES = new Set([
   'read',
@@ -142,6 +142,32 @@ function entriesOf(answers) {
   })
 }
 
+/**
+ * Gia tri cua mot cau tra loi, doc duoc CA HAI hinh dang:
+ *
+ *   { id, answer }                        â€” dang gia trong test
+ *   { id, confidence, choice?, value? }   â€” dang THAT cua L0
+ *
+ * `src/jev/validate.js` khong bao gio tra `answer`. No tra mot object co
+ * `confidence` cong `choice` hoac `value`. Ban dau `route.js` chi doc
+ * `entry.answer`, nen voi L0 that MOI buoc deu bi coi la thieu cau tra loi va
+ * roi vao `clarify` â€” `direct` khong bao gio chay duoc.
+ *
+ * Khong liet ke ten khoa cua L0 o day: co bat ky khoa nao khac `id`/`text`/
+ * `required`/`question` nghia la cau hoi da duoc tra loi. Nho vay khi L0 doi
+ * hinh dang, ham nay van dung.
+ */
+const ENTRY_META_KEYS = new Set(['id', 'text', 'required', 'question'])
+
+function answerValueOf(entry) {
+  if (!isPlainObject(entry)) return undefined
+  for (const key of ['answer', 'choice', 'value']) {
+    if (entry[key] !== undefined) return entry[key]
+  }
+  const payload = Object.keys(entry).filter((key) => !ENTRY_META_KEYS.has(key))
+  return payload.length > 0 ? entry[payload[0]] : undefined
+}
+
 function answerIsMissing(answer) {
   if (answer === undefined || answer === null) return true
   if (typeof answer === 'string') return answer.trim().length === 0
@@ -156,7 +182,7 @@ function hasMissingMandatoryAnswer(answers) {
   for (const entry of entriesOf(answers)) {
     if (!isPlainObject(entry)) return true
     if (entry.required === false) continue
-    if (answerIsMissing(entry.answer)) return true
+    if (answerIsMissing(answerValueOf(entry))) return true
   }
   return false
 }
@@ -255,7 +281,7 @@ function argumentsFromAnswer(answer) {
  * Tham so BAT BUOC cua tung tool.
  *
  * Chi khai bao nhung tool ta chac chan. Tool khong co trong bang nay duoc coi
- * la "khong bat buoc tham so", va host se tu bao loi neu sai — do la viec cua
+ * la "khong bat buoc tham so", va host se tu bao loi neu sai â€” do la viec cua
  * host, khong phai cua cerebellum.
  *
  * Ly do ton tai: ban dau `pickToolCall` luon tra `arguments: {}`, nen mot route
@@ -268,9 +294,12 @@ const REQUIRED_ARGS = new Map([
   ['edit', ['file_path', 'old_string', 'new_string']],
   ['grep', ['pattern']],
   ['glob', ['pattern']],
-  ['web_search', ['query']],
+  ['web_search', ['queries']],
   ['web_fetch', ['url']],
 ])
+
+/** Khoa bat buoc co mat nhung duoc phep la chuoi rong. */
+const MAY_BE_EMPTY = new Set(['content', 'new_string'])
 
 function hasNonEmptyString(value) {
   return typeof value === 'string' && value.trim().length > 0
@@ -293,7 +322,9 @@ export function argumentsValid(name, args) {
   if (!isPlainObject(args)) return false
   const required = REQUIRED_ARGS.get(name)
   if (required === undefined) return false
-  return required.every((key) => hasNonEmptyString(args[key]))
+  return required.every((key) =>
+    MAY_BE_EMPTY.has(key) ? typeof args[key] === 'string' : hasNonEmptyString(args[key]),
+  )
 }
 
 function pickRawToolCall(answers, view, summary) {
@@ -309,12 +340,12 @@ function pickRawToolCall(answers, view, summary) {
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index]
     if (!isPlainObject(entry)) continue
-    const candidate = toolCandidateFromAnswer(entry.answer)
+    const candidate = toolCandidateFromAnswer(answerValueOf(entry))
     if (!candidate) continue
     const matched = findTool(available, candidate)
-    if (matched) return { name: matched, arguments: argumentsFromAnswer(entry.answer) }
+    if (matched) return { name: matched, arguments: argumentsFromAnswer(answerValueOf(entry)) }
     if (available.length === 0 && SAFE_TOOL_NAMES.has(candidate.toLowerCase())) {
-      return { name: candidate, arguments: argumentsFromAnswer(entry.answer) }
+      return { name: candidate, arguments: argumentsFromAnswer(answerValueOf(entry)) }
     }
   }
 
@@ -355,7 +386,7 @@ export function routeDecision(answers, view, summary) {
 
     // Chi con van ban nguoi dung chua xu ly moi passthrough. "Tool vua tra
     // ket qua" khong duoc dua vao day: no dung khi BAT KY tool nao tra ket
-    // qua, trong khi contract chi muon passthrough khi tool tra LOI — va
+    // qua, trong khi contract chi muon passthrough khi tool tra LOI â€” va
     // `view` khong co tin hieu loi. Neu can, them truong do vao `view` truoc.
     if (hasPendingUserText(safeView)) {
       return decision('passthrough', REASONS.passthrough)
