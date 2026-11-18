@@ -13,8 +13,10 @@
  *      khong `await`. Khai bao `async` la tra Promise va gay ca pipeline.
  *      Vi vay listener tra mot async generator; phan cho L0 nam BEN TRONG
  *      generator, khong nam truoc `return`.
- *   2. Chunck khong duoc co key `undefined`/`null`/`NaN`/`-0` o BAT KY key nao.
+ *   2. Chunck khong duoc co key `undefined`/`NaN`/`-0` o BAT KY key nao.
  *      AssistantStreamAccumulator tu choi chung, ke ca `name: undefined`.
+ *      (`null` khong bi tu choi o moi key — chi o `id`/`name`/`argumentsDelta`
+ *      va `text`. Builder khong bao gio phat `null`, nen dung dua vao no.)
  *   3. Khong phat chunk `usage` cho luot do cerebellum phuc vu. Do la cach
  *      khien `dsh-cost-meter` khong tinh tien cho luot khong ton tien.
  *   4. Agent loop KHONG co tran step. Phai tu dat tran, neu khong mot stream
@@ -26,11 +28,12 @@
  * Khong import `@deepseek-ai/*`.
  */
 import { appendFileSync, mkdirSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
+import { homedir } from 'node:os'
 import { buildView } from './view.js'
 import { toolSummary } from './profiles.js'
 import { compileQuestions } from './compile.js'
-import { routeDecision } from './route.js'
+import { routeDecision, argumentsValid } from './route.js'
 import { buildStream } from './stream.js'
 import { guardsPass } from './guards.js'
 
@@ -94,7 +97,13 @@ function createLog(path) {
 export function apply(ctx, rawConfig) {
   const config = normalize(rawConfig)
   const logger = ctx?.logger
-  const log = createLog(config.logPath)
+  // `logPath: ''` nghia la thu muc mac dinh duoi DSH home, khong phai "khong
+  // ghi". Neu mac dinh la khong ghi thi buoc shadow 24h cua Dot 3 khong co
+  // bang chung nao, va mot loi im lang se khong ai thay. Cung quy uoc voi
+  // `telemetryDir` cua L0.
+  const logPath =
+    config.logPath || join(homedir(), '.dsh', 'plugins', 'aivora-harness', 'cerebellum.jsonl')
+  const log = createLog(logPath)
 
   if (!config.enabled) {
     logger?.info?.('aivora-cerebellum: enabled=false, khong dang ky listener')
@@ -201,10 +210,19 @@ export function apply(ctx, rawConfig) {
       now: Date.now(),
     })
 
-    const wouldServe = verdict.pass
+    // Mot tool-call thieu tham so bat buoc se that bai ngay lan dau: `read` can
+    // `file_path`, `grep` can `pattern`. Phat no con te hon la khong phuc vu,
+    // vi nguoi dung se thay mot tool result loi thay vi mot cau tra loi. Vi
+    // vay kiem o CONG PHUC VU chu khong phai trong `route`: `route` van mo ta
+    // y dinh, con day moi la noi quyet dinh co thuc thi duoc hay khong.
+    const executable =
+      route.kind !== 'direct' ||
+      argumentsValid(route.toolCall?.name, route.toolCall?.arguments)
+
+    const wouldServe = verdict.pass && executable
     log({
       event: wouldServe ? 'would-serve' : 'skip',
-      reason: verdict.reason,
+      reason: wouldServe ? null : verdict.pass ? 'invalid-call' : verdict.reason,
       mode: config.mode,
       route: route.kind,
       routeReason: route.reason,
@@ -219,12 +237,8 @@ export function apply(ctx, rawConfig) {
       return
     }
 
-    if (interventions >= config.maxInterventions) {
-      log({ event: 'skip', reason: 'max-interventions', sessionId: view.sessionId })
-      yield* next()
-      return
-    }
-
+    // Tran da duoc kiem o listener (truoc khi goi `step`). Kiem lai o day la
+    // code chet: bo di.
     interventions += 1
     log({ event: 'serve', route: route.kind, tool: route.toolCall?.name ?? null, sessionId: view.sessionId })
     yield* buildStream(route)

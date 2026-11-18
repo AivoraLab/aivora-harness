@@ -79,9 +79,20 @@ Row `aivora-cerebellum`. Mặc định **tắt việc phục vụ**, kể cả k
 | `enabledSessions` | `[]` | Danh sách session được phép. **Rỗng = chưa bật cho session nào** |
 | `budgetTokens` | `24000` | Ngân sách cho payload gửi L0 |
 | `timeoutMs` | `15000` | Coi L0 là không sẵn sàng nếu chậm hơn ngưỡng này |
-| `logPath` | `""` | Ghi bằng chứng JSONL; rỗng = không ghi |
+| `logPath` | `""` | Ghi bằng chứng JSONL; rỗng = `<home>/.dsh/plugins/aivora-harness/cerebellum.jsonl` |
 
 `enabledSessions` rỗng nghĩa là **không session nào** được phục vụ. Đây là chủ ý: bật L1 cho cả máy phải là quyết định rõ ràng, không phải hệ quả của việc cài bundle.
+
+`logPath` mặc định trỏ vào thư mục DSH chứ không phải rỗng, vì bước shadow 24h của Đợt 3 cần bằng chứng. Muốn chạy shadow cho một session cụ thể:
+
+```yaml
+- id: aivora-cerebellum
+  config:
+    mode: shadow
+    enabledSessions: ['<session-id>']
+```
+
+Shadow sẽ ghi `would-serve` / `skip` kèm lý do cho từng bước, nhưng không bao giờ phát stream tổng hợp.
 
 ## API
 

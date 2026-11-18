@@ -6,10 +6,14 @@
  *
  * Thu tu first-win bat buoc (nhanh dau tien khop se thang):
  *   1. answers rong/null, hoac view.turn cho biet turn da ket thuc -> stop
- *   2. con van ban nguoi dung chua xu ly, hoac tool vua chay tra lai -> passthrough
+ *   2. message cuoi cung la cua nguoi dung -> passthrough
  *   3. thieu cau tra loi cho mot cau hoi bat buoc -> clarify
  *   4. summary.classes co network/shell va messageCount vuot nguong -> delegate
  *   5. con lai -> direct
+ *
+ * Nhanh 2 co y KHONG khop khi "tool vua chay tra ket qua": do la trang thai
+ * binh thuong cua moi hoi thoai co tool, nen khop vao do se an toan bo va
+ * cerebellum khong bao gio duoc phuc vu.
  *
  * Quy tac chon tool-call cho nhanh direct (day la quyet dinh thiet ke cua
  * module nay, khong phai mot chiec hop dong ben ngoai):
@@ -247,7 +251,42 @@ function argumentsFromAnswer(answer) {
   return {}
 }
 
+/**
+ * Tham so BAT BUOC cua tung tool.
+ *
+ * Chi khai bao nhung tool ta chac chan. Tool khong co trong bang nay duoc coi
+ * la "khong bat buoc tham so", va host se tu bao loi neu sai — do la viec cua
+ * host, khong phai cua cerebellum.
+ *
+ * Ly do ton tai: ban dau `pickToolCall` luon tra `arguments: {}`, nen mot route
+ * `direct` cho `read` se phat ra `read({})` va tool that bai ngay lan dau. Do
+ * la mot tool-call luon hong, khong phai mot quyet dinh.
+ */
+const REQUIRED_ARGS = {
+  read: ['file_path'],
+  write: ['file_path'],
+  edit: ['file_path'],
+  grep: ['pattern'],
+  glob: ['pattern'],
+}
+
+function hasNonEmptyString(value) {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+/** Tool-call chi hop le khi moi tham so bat buoc co mat va khac rong. */
+export function argumentsValid(name, args) {
+  if (!isPlainObject(args)) return false
+  const required = REQUIRED_ARGS[name]
+  if (!required) return true
+  return required.every((key) => hasNonEmptyString(args[key]))
+}
+
 function pickToolCall(answers, view, summary) {
+  return pickRawToolCall(answers, view, summary)
+}
+
+function pickRawToolCall(answers, view, summary) {
   const available = availableTools(view)
 
   if (isPlainObject(summary) && summary.hasPtc === true) {

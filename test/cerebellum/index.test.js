@@ -57,8 +57,33 @@ function options(overrides = {}) {
   }
 }
 
-/** Service L0 gia: tra loi dep, khong degraded, moi cau hoi deu co dap an. */
+/**
+ * Service L0 gia: tra loi dep, khong degraded.
+ *
+ * Cau tra loi dau tien la mot tool-call HOP LE (co du tham so bat buoc), vi
+ * cong phuc vu se tu choi mot `direct` khong thuc thi duoc.
+ */
 function goodService() {
+  return {
+    decide: async (request) => ({
+      answers: (request?.questions ?? []).map((question, index) =>
+        index === 0
+          ? {
+              id: question.id,
+              text: question.text,
+              answer: { tool: 'read', arguments: { file_path: 'package.json' } },
+            }
+          : { id: question.id, text: question.text, answer: 'yes' },
+      ),
+      degraded: null,
+      usage: null,
+      latencyMs: 1,
+    }),
+  }
+}
+
+/** Nhu tren nhung tool-call thieu tham so bat buoc. */
+function unusableService() {
   return {
     decide: async (request) => ({
       answers: (request?.questions ?? []).map((question) => ({
@@ -242,6 +267,24 @@ test('aivoraJev.decide nem thi goi next() — middleware khong duoc giet turn', 
   const chunks = await drain(handler(options(), next))
   assert.equal(called, 1)
   assert.equal(chunks[0].text, 'real')
+})
+
+test('direct nhung tool-call khong thuc thi duoc thi KHONG phuc vu', async () => {
+  // `read` can `file_path`. Mot call thieu tham so se that bai ngay lan dau,
+  // nen cong phuc vu phai tu choi — o CA shadow lan enforce.
+  const ctx = fakeCtx(unusableService())
+  apply(ctx, { enabled: true, mode: 'enforce', enabledSessions: [SESSION] })
+  const handler = streamHandler(ctx).callback
+
+  let called = 0
+  const next = () => {
+    called += 1
+    return downstream()
+  }
+
+  const chunks = await drain(handler(options(), next))
+  assert.equal(called, 1, 'phai nhuong cho model lon')
+  assert.ok(!chunks.some((chunk) => chunk.type === 'tool-call-delta'), 'khong duoc phat tool-call')
 })
 
 test('DEFAULTS: shadow la mac dinh, enforce phai bat tay', () => {

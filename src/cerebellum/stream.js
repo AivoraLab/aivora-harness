@@ -7,8 +7,14 @@
  * - Chi bon loai chunk: block-start, tool-call-delta, block-end, finish.
  * - index la so nguyen an toan >= 0, khong duoc -0.
  * - tool-call-delta.id la string khac rong, argumentsDelta la string, va
- *   `name` neu co mat thi phai la string. Khong duoc co key undefined/null/
- *   NaN/-0 o bat ky dau: phai bo han key, khong duoc gan undefined.
+ *   `name` neu co mat thi phai la string. Khong duoc co key undefined/NaN/-0
+ *   o bat ky dau: phai bo han key, khong duoc gan undefined.
+ *
+ *   Ve `null`: do lai o Dot 3 cho thay accumulator KHONG tu choi `null` o moi
+ *   key. `null` chi nem khi roi vao `id`/`name`/`argumentsDelta`, hoac vao
+ *   `text`. O key la thi no duoc chap nhan. Builder nay khong bao gio phat
+ *   `null`, nen khong phu thuoc vao chi tiet do — nhung dung viet code dua vao
+ *   viec "null la an toan".
  * - Khong phat chunk `usage`. Do la co che khien dsh-cost-meter khong tinh
  *   tien cho luot do cerebellum phuc vu.
  * - finish phai la { kind: 'tool-calls' }. `max-tokens` loai bo moi block
