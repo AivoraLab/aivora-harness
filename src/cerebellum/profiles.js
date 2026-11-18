@@ -1,0 +1,76 @@
+/**
+ * Bang phan loai tool cho cerebellum.
+ *
+ * Sau nhom dau mo ta hanh vi truc tiep cua tool: doc, tim, ghi/sua, chay lenh,
+ * goi mang. 'plan' la tool lap ke hoach. 'other' la catch-all: subagent,
+ * workflow va run_code khong thuoc sau nhom hanh vi con lai, va moi ten la
+ * cung roi vao day.
+ *
+ * Module thuan: khong doc dong ho, khong doc mang, khong bao gio nem.
+ */
+
+/** Bay nhom, giu dung thu tu hop dong. */
+export const TOOL_CLASSES = Object.freeze([
+  'read',
+  'search',
+  'edit',
+  'shell',
+  'network',
+  'plan',
+  'other',
+])
+
+/** Bang tra cuu ten -> nhom. Dung Map de ten nhu '__proto__' khong lam hong. */
+const CLASS_BY_NAME = new Map([
+  ['read', 'read'],
+  ['write', 'edit'],
+  ['edit', 'edit'],
+  ['glob', 'search'],
+  ['grep', 'search'],
+  ['pwsh', 'shell'],
+  ['bash', 'shell'],
+  ['web_search', 'network'],
+  ['web_fetch', 'network'],
+  ['todo_write', 'plan'],
+  ['create_goal', 'plan'],
+  ['subagent', 'other'],
+  ['workflow', 'other'],
+  ['run_code', 'other'],
+])
+
+/**
+ * Nhom cua mot tool. Khong bao gio nem: ten la hay khong phai chuoi deu tra
+ * 'other'. Ten khong phan biet hoa/thuong.
+ */
+export function toolClass(name) {
+  if (typeof name !== 'string') return 'other'
+  return CLASS_BY_NAME.get(name.toLowerCase()) ?? 'other'
+}
+
+/**
+ * Tong hop mot danh sach ten tool.
+ *
+ * classes la tap hop da sap xep, khong trung. counts dem so lan xuat hien cua
+ * tung nhom. View da loai trung nen binh thuong moi ten chi xuat hien mot lan.
+ * hasRunCode/hasPtc bat khi co 'run_code': o profile nay PTC chi chay qua no.
+ */
+export function toolSummary(names) {
+  const list = Array.isArray(names) ? names : []
+  const classes = []
+  const counts = {}
+  let hasRunCode = false
+
+  for (const name of list) {
+    if (typeof name !== 'string') continue
+    const cls = toolClass(name)
+    if (counts[cls] === undefined) {
+      counts[cls] = 0
+      classes.push(cls)
+    }
+    counts[cls] += 1
+    if (name.toLowerCase() === 'run_code') hasRunCode = true
+  }
+
+  classes.sort()
+  return { classes, counts, hasRunCode, hasPtc: hasRunCode }
+}

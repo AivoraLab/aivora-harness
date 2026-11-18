@@ -1,9 +1,9 @@
 # aivora-harness - bundle patch.
 #
-# Dot 1 chi mount MOT row: service L0 `aivora-jev` (cong bo `aivoraJev`).
-# Cac row L1 (cerebellum) va L2 (gate/memory/progress) CHUA duoc them vao day:
-# chung chi duoc viet sau khi P0 spike chung minh `llm/stream` nhan stream
-# tong hop. Them row som se mount mot plugin chua co ma.
+# Dot 1 mount row L0: service `aivora-jev` (cong bo `aivoraJev`).
+# Dot 3 mount them row L1: `aivora-cerebellum` (virtual model tren `llm/stream`).
+# Cac row L2 (gate/memory/progress) CHUA duoc them: chung chi duoc viet sau khi
+# L1 da qua shadow 24h. Them row som se mount mot plugin chua co ma.
 #
 # `mode: shadow` mac dinh: ghi quyet dinh nhung khong thuc thi.
 - insert:
@@ -19,3 +19,16 @@
         timeoutMs: 15000
         stateBudgetTokens: 24000
         telemetryEnabled: true
+
+    # L1 - virtual model tren waterfall `llm/stream`.
+    # `mode: shadow` la mac dinh: quyet dinh duoc ghi, khong phat stream tong hop.
+    - id: aivora-cerebellum
+      name: 'aivora-harness/cerebellum'
+      config:
+        enabled: true
+        mode: shadow
+        maxInterventions: 3
+        enabledSessions: []
+        budgetTokens: 24000
+        timeoutMs: 15000
+        logPath: ''

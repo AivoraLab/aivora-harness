@@ -1,0 +1,327 @@
+/**
+ * cerebellum/route.js - dinh tuyen mot buoc L1 (cerebellum).
+ *
+ * Module thuan: khong doc dia, khong doc mang, khong doc bien moi truong,
+ * khong dung dong ho hay Math.random. Cung dau vao luon cho cung ket qua.
+ *
+ * Thu tu first-win bat buoc (nhanh dau tien khop se thang):
+ *   1. answers rong/null, hoac view.turn cho biet turn da ket thuc -> stop
+ *   2. con van ban nguoi dung chua xu ly, hoac tool vua chay tra lai -> passthrough
+ *   3. thieu cau tra loi cho mot cau hoi bat buoc -> clarify
+ *   4. summary.classes co network/shell va messageCount vuot nguong -> delegate
+ *   5. con lai -> direct
+ *
+ * Quy tac chon tool-call cho nhanh direct (day la quyet dinh thiet ke cua
+ * module nay, khong phai mot chiec hop dong ben ngoai):
+ *   a. Neu summary.hasPtc === true, uu tien 'run_code' (PTC chan native tool).
+ *   b. Neu mot answer la object co tool/toolName/name/choice, hoac la mot
+ *      chuoi mot tu trung ten tool, dung ten do - nhung chi khi tool do co
+ *      trong view.toolNames, hoac la mot tool chi doc da biet khi danh sach
+ *      tool trong. Khong tu y sinh tool ghi/shell tu mot cau tra loi van ban.
+ *   c. Neu khong, chon tool chi doc dau tien co trong view.toolNames theo thu
+ *      tu: read, grep, glob, list, ls, web_search, web_fetch.
+ *   d. Neu khong co tool nao trong danh sach uu tien, dung tool hop le dau
+ *      tien trong view.toolNames.
+ *   e. Cuoi cung fallback 'read'.
+ *
+ * Arguments: lay answer.arguments/answer.args neu la object, con lai {}. Moi
+ * toolCall luon co name khac rong va arguments la object - direct la nhanh
+ * duy nhat phat stream, nen no khong bao gio duoc tra ve thieu toolCall.
+ *
+ * Nguong delegate: DELEGATE_MESSAGE_THRESHOLD = 12, tuc messageCount > 12.
+ * Day la hang so co ten, khong phai so nam giua ham.
+ */
+
+export const DELEGATE_MESSAGE_THRESHOLD = 12
+
+// Reason la chuoi an dinh cho tung nhanh; test so khop no nen khong duoc
+// nhet so do hay thoi gian vao day.
+export const REASONS = {
+  stop: 'stop: khong co cau tra loi hoac turn da ket thuc',
+  passthrough: 'passthrough: con dau vao nguoi dung hoac ket qua tool chua xu ly',
+  clarify: 'clarify: thieu cau tra loi cho cau hoi bat buoc',
+  delegate: 'delegate: context nang voi network/shell va messageCount vuot nguong',
+  direct: 'direct: khong khop nhanh truoc; tra loi truc tiep bang tool an toan',
+}
+
+const TURN_END_VALUES = new Set([
+  'end',
+  'ended',
+  'done',
+  'finish',
+  'finished',
+  'complete',
+  'completed',
+  'close',
+  'closed',
+  'stop',
+  'stopped',
+  'abort',
+  'aborted',
+  'cancel',
+  'cancelled',
+  'canceled',
+  'terminated',
+  'over',
+])
+
+const TOOL_NAME_RE = /^[A-Za-z][A-Za-z0-9_.:-]*$/
+
+const SAFE_TOOL_PREFERENCE = ['read', 'grep', 'glob', 'list', 'ls', 'web_search', 'web_fetch']
+
+const SAFE_TOOL_NAMES = new Set([
+  'read',
+  'grep',
+  'glob',
+  'list',
+  'ls',
+  'find',
+  'search',
+  'fetch',
+  'web_search',
+  'web_fetch',
+])
+
+function decision(kind, reason, toolCall = null) {
+  return { kind, reason, toolCall }
+}
+
+function isPlainObject(value) {
+  if (value === null || typeof value !== 'object') return false
+  if (Array.isArray(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+function isNonEmptyString(value) {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function hasAnswers(answers) {
+  if (Array.isArray(answers)) return answers.length > 0
+  if (isPlainObject(answers)) return Object.keys(answers).length > 0
+  return false
+}
+
+function turnEnded(turn) {
+  if (turn === true) return true
+  if (typeof turn === 'string') return TURN_END_VALUES.has(turn.trim().toLowerCase())
+  if (!isPlainObject(turn)) return false
+  if (turn.ended === true || turn.done === true || turn.finished === true) return true
+  if (turn.complete === true || turn.closed === true || turn.active === false) return true
+  for (const key of ['status', 'state', 'phase', 'result']) {
+    const value = turn[key]
+    if (typeof value === 'string' && TURN_END_VALUES.has(value.trim().toLowerCase())) return true
+  }
+  return false
+}
+
+/**
+ * "Con van ban nguoi dung chua xu ly" nghia la message CUOI CUNG la cua nguoi
+ * dung.
+ *
+ * Ban dau ham nay doc `view.hasUserText`, va do la mot loi thiet ke: co van ban
+ * nguoi dung la dung trong MOI hoi thoai, ke ca sau khi tool da tra ket qua.
+ * Nhanh 2 vi vay an toan bo va cerebellum khong bao gio duoc phep phuc vu.
+ */
+function hasPendingUserText(view) {
+  if (typeof view.lastRole !== 'string') return false
+  return view.lastRole.trim().toLowerCase() === 'user'
+}
+
+function entriesOf(answers) {
+  if (Array.isArray(answers)) return answers
+  if (!isPlainObject(answers)) return []
+  return Object.entries(answers).map(([id, entry]) => {
+    if (isPlainObject(entry) && !Object.hasOwn(entry, 'id')) return { ...entry, id }
+    return entry
+  })
+}
+
+function answerIsMissing(answer) {
+  if (answer === undefined || answer === null) return true
+  if (typeof answer === 'string') return answer.trim().length === 0
+  if (typeof answer === 'number') return !Number.isFinite(answer)
+  if (typeof answer === 'function' || typeof answer === 'symbol') return true
+  if (Array.isArray(answer)) return answer.length === 0
+  if (isPlainObject(answer)) return Object.keys(answer).length === 0
+  return false
+}
+
+function hasMissingMandatoryAnswer(answers) {
+  for (const entry of entriesOf(answers)) {
+    if (!isPlainObject(entry)) return true
+    if (entry.required === false) continue
+    if (answerIsMissing(entry.answer)) return true
+  }
+  return false
+}
+
+function classNamesOf(summary) {
+  const classes = isPlainObject(summary) ? summary.classes : undefined
+  const names = new Set()
+  const add = (value) => {
+    if (isNonEmptyString(value)) {
+      names.add(value.trim().toLowerCase())
+      return
+    }
+    if (!isPlainObject(value)) return
+    for (const key of ['name', 'class', 'id', 'kind']) {
+      if (isNonEmptyString(value[key])) {
+        names.add(value[key].trim().toLowerCase())
+        return
+      }
+    }
+  }
+  if (Array.isArray(classes) || classes instanceof Set) {
+    for (const value of classes) add(value)
+  } else if (typeof classes === 'string') {
+    for (const part of classes.split(/[\s,;|]+/)) add(part)
+  } else if (isPlainObject(classes)) {
+    for (const [key, flag] of Object.entries(classes)) if (flag) add(key)
+  }
+  return names
+}
+
+function hasHeavyClass(summary) {
+  const names = classNamesOf(summary)
+  return names.has('network') || names.has('shell')
+}
+
+function messageCountAbove(value, threshold) {
+  let count = Number.NaN
+  if (typeof value === 'number') count = value
+  else if (typeof value === 'string' && value.trim().length > 0) count = Number(value)
+  return Number.isFinite(count) && count > threshold
+}
+
+function availableTools(view) {
+  const raw = view.toolNames
+  const out = []
+  const add = (value) => {
+    if (isNonEmptyString(value)) {
+      const name = value.trim()
+      if (TOOL_NAME_RE.test(name) && !out.includes(name)) out.push(name)
+      return
+    }
+    if (isPlainObject(value) && isNonEmptyString(value.name)) {
+      const name = value.name.trim()
+      if (TOOL_NAME_RE.test(name) && !out.includes(name)) out.push(name)
+    }
+  }
+  if (Array.isArray(raw) || raw instanceof Set) {
+    for (const value of raw) add(value)
+  } else if (typeof raw === 'string') {
+    for (const part of raw.split(/[\s,;|]+/)) add(part)
+  }
+  return out
+}
+
+function findTool(available, name) {
+  const lower = name.toLowerCase()
+  for (const candidate of available) {
+    if (candidate.toLowerCase() === lower) return candidate
+  }
+  return null
+}
+
+function toolCandidateFromAnswer(answer) {
+  if (isNonEmptyString(answer)) {
+    const name = answer.trim()
+    return TOOL_NAME_RE.test(name) ? name : null
+  }
+  if (!isPlainObject(answer)) return null
+  for (const key of ['tool', 'toolName', 'name', 'choice']) {
+    if (isNonEmptyString(answer[key])) {
+      const name = answer[key].trim()
+      if (TOOL_NAME_RE.test(name)) return name
+    }
+  }
+  return null
+}
+
+function argumentsFromAnswer(answer) {
+  if (!isPlainObject(answer)) return {}
+  const args = answer.arguments ?? answer.args
+  if (isPlainObject(args)) return { ...args }
+  return {}
+}
+
+function pickToolCall(answers, view, summary) {
+  const available = availableTools(view)
+
+  if (isPlainObject(summary) && summary.hasPtc === true) {
+    const ptc = findTool(available, 'run_code')
+    if (ptc) return { name: ptc, arguments: {} }
+    if (available.length === 0) return { name: 'run_code', arguments: {} }
+  }
+
+  const entries = entriesOf(answers)
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index]
+    if (!isPlainObject(entry)) continue
+    const candidate = toolCandidateFromAnswer(entry.answer)
+    if (!candidate) continue
+    const matched = findTool(available, candidate)
+    if (matched) return { name: matched, arguments: argumentsFromAnswer(entry.answer) }
+    if (available.length === 0 && SAFE_TOOL_NAMES.has(candidate.toLowerCase())) {
+      return { name: candidate, arguments: argumentsFromAnswer(entry.answer) }
+    }
+  }
+
+  for (const name of SAFE_TOOL_PREFERENCE) {
+    const matched = findTool(available, name)
+    if (matched) return { name: matched, arguments: {} }
+  }
+  if (available.length > 0) return { name: available[0], arguments: {} }
+  return { name: 'read', arguments: {} }
+}
+
+function unwrapAnswers(answers) {
+  if (isPlainObject(answers) && Array.isArray(answers.answers)) return answers.answers
+  return answers
+}
+
+/**
+ * Quyet dinh buoc tiep theo.
+ *
+ * Khong bao gio nem: moi dau vao, ke ca rac, deu tra ve mot object co
+ * `kind` hop le. Rieng `direct` luon kem `toolCall` co name khac rong va
+ * arguments la object.
+ *
+ * @param {unknown} answers mang cau tra loi L0: { id, text, answer }
+ * @param {unknown} view { sessionId, turn, step, toolNames, lastToolName, lastRole, messageCount, hasUserText }
+ * @param {unknown} summary { classes, counts, hasRunCode, hasPtc }
+ * @returns {{kind: string, reason: string, toolCall: object|null}}
+ */
+export function routeDecision(answers, view, summary) {
+  try {
+    const rawAnswers = unwrapAnswers(answers)
+    const safeView = isPlainObject(view) ? view : {}
+    const safeSummary = isPlainObject(summary) ? summary : {}
+
+    if (!hasAnswers(rawAnswers) || turnEnded(safeView.turn)) {
+      return decision('stop', REASONS.stop)
+    }
+
+    // Chi con van ban nguoi dung chua xu ly moi passthrough. "Tool vua tra
+    // ket qua" khong duoc dua vao day: no dung khi BAT KY tool nao tra ket
+    // qua, trong khi contract chi muon passthrough khi tool tra LOI — va
+    // `view` khong co tin hieu loi. Neu can, them truong do vao `view` truoc.
+    if (hasPendingUserText(safeView)) {
+      return decision('passthrough', REASONS.passthrough)
+    }
+
+    if (hasMissingMandatoryAnswer(rawAnswers)) {
+      return decision('clarify', REASONS.clarify)
+    }
+
+    if (hasHeavyClass(safeSummary) && messageCountAbove(safeView.messageCount, DELEGATE_MESSAGE_THRESHOLD)) {
+      return decision('delegate', REASONS.delegate)
+    }
+
+    return decision('direct', REASONS.direct, pickToolCall(rawAnswers, safeView, safeSummary))
+  } catch {
+    return decision('direct', REASONS.direct, { name: 'read', arguments: {} })
+  }
+}

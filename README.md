@@ -4,17 +4,18 @@ Bundle cho DeepSeek Harness, cung cấp dịch vụ quyết định **có kiểu
 
 ## Đang ở giai đoạn nào
 
-**Đợt 1 — L0.** Bundle này hiện cung cấp **một** thứ: Cordis service `aivoraJev`, gọi model System One (TypeSafe) và trả về câu trả lời typed đã validate.
+**Đợt 3 — L1.** Bundle mount **hai** row: service `aivoraJev` (L0) và cerebellum (L1, chặn `llm/stream`).
+
+Cerebellum hiện chạy **shadow**: nó dựng view, hỏi L0, chọn route và ghi quyết định — nhưng **không** phát stream tổng hợp. Chỉ khi `mode: enforce` nó mới thực sự phục vụ lượt đó, và điều đó chỉ nên bật sau khi shadow chạy đủ 24h.
 
 Chưa có:
 
-- ❌ Cerebellum (L1, `llm/stream`) — chưa viết, đang chờ P0 spike
 - ❌ Risk gate (L2, `tools/pre-execute`) — chưa viết
 - ❌ File memory (L2) — chưa viết
 - ❌ Progress guard (L2) — chưa viết
 - ❌ Panel UI — chưa viết
 
-Bundle mount một row duy nhất (`aivora-jev`). Không có row nào khác.
+Bằng chứng cho nền tảng của L1 nằm ở [`docs/P0-SPIKE-RESULT.md`](docs/P0-SPIKE-RESULT.md); phương pháp làm việc ở [`docs/PLAYBOOK.md`](docs/PLAYBOOK.md).
 
 ## Những gì nó làm
 
@@ -65,6 +66,22 @@ Mặc định trong `cordis.patch.yml`:
 | `thresholds` | xem dưới | **Dành cho L1, hiện chưa có tác dụng**: `escalate` 0.5, `externalWriteMin` 0.6, `ambiguityGate` 0.4 |
 
 **Cấu hình sai không làm hỏng profile.** Validator thu hồi giá trị mặc định và ghi cảnh báo, không ném lỗi.
+
+### Cấu hình cerebellum (L1)
+
+Row `aivora-cerebellum`. Mặc định **tắt việc phục vụ**, kể cả khi `enabled: true`.
+
+| Khoá | Mặc định | Ý nghĩa |
+|---|---|---|
+| `enabled` | `true` | Tắt thì plugin không đăng ký listener nào |
+| `mode` | `shadow` | `shadow` = ghi quyết định rồi gọi `next()`; `enforce` = phát stream tổng hợp |
+| `maxInterventions` | `3` | Trần số lượt được phục vụ. Agent loop không có trần step nên đây là hàng rào duy nhất |
+| `enabledSessions` | `[]` | Danh sách session được phép. **Rỗng = chưa bật cho session nào** |
+| `budgetTokens` | `24000` | Ngân sách cho payload gửi L0 |
+| `timeoutMs` | `15000` | Coi L0 là không sẵn sàng nếu chậm hơn ngưỡng này |
+| `logPath` | `""` | Ghi bằng chứng JSONL; rỗng = không ghi |
+
+`enabledSessions` rỗng nghĩa là **không session nào** được phục vụ. Đây là chủ ý: bật L1 cho cả máy phải là quyết định rõ ràng, không phải hệ quả của việc cài bundle.
 
 ## API
 

@@ -18,6 +18,7 @@
   "exports": {
     ".": "./index.js",
     "./jev": "./src/jev/index.js",
+    "./cerebellum": "./src/cerebellum/index.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./package.json": "./package.json"

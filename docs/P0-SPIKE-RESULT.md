@@ -136,6 +136,7 @@ Bốn điều kiện sống còn, mỗi cái đều dễ sai và đều đã tr�
 1. **Listener phải đồng bộ.** Cordis gọi bằng `Reflect.apply` và dùng ngay giá trị trả về, không `await`. Khai báo `async` sẽ trả `Promise` và làm gãy cả pipeline.
 2. **Không gọi `next()` = veto toàn bộ phần còn lại, kể cả adapter.** Đây là cơ chế chặn request mạng, và cũng là cơ chế khiến cost-meter mù.
 3. **Chunk đi qua `AssistantStreamAccumulator` trước assembler.** Nó từ chối: `index` không phải số nguyên an toàn ≥ 0; `id` không phải string; key `name` **có mặt** mà không phải string; `argumentsDelta` không phải string; và bất kỳ `undefined`/`NaN`/`Infinity`/`-0` ở **bất kỳ key nào**. Gán `name: undefined` là hỏng; phải **bỏ hẳn key**.
+   Bổ sung khi đo ở Đợt 3: `null` **không** bị từ chối ở mọi key — nó chỉ ném khi rơi vào `id`/`name`/`argumentsDelta`. Builder của L1 không bao giờ phát `null`, nhưng đừng dựa vào việc `null` là an toàn.
 4. **`usage` và `finish` đều không bắt buộc.** Thiếu `finish` thì mặc định `{kind:'stop'}`. Nhưng `finish.kind === 'max-tokens'` sẽ **loại bỏ mọi block `tool-call`** — đừng dùng nó để kết thúc một stream có tool.
 
 Thêm hai điều ảnh hưởng trực tiếp tới L1:
