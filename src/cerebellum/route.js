@@ -1,4 +1,4 @@
-﻿/**
+/**
  * cerebellum/route.js - dinh tuyen mot buoc L1 (cerebellum).
  *
  * Module thuan: khong doc dia, khong doc mang, khong doc bien moi truong,
@@ -23,7 +23,7 @@
  *      trong view.toolNames, hoac la mot tool chi doc da biet khi danh sach
  *      tool trong. Khong tu y sinh tool ghi/shell tu mot cau tra loi van ban.
  *   c. Neu khong, chon tool chi doc dau tien co trong view.toolNames theo thu
- *      tu: read, grep, glob, list, ls, web_search, web_fetch.
+ *      tu: read, grep, glob, web_search, web_fetch.
  *   d. Neu khong co tool nao trong danh sach uu tien, dung tool hop le dau
  *      tien trong view.toolNames.
  *   e. Cuoi cung fallback 'read'.
@@ -145,13 +145,13 @@ function entriesOf(answers) {
 /**
  * Gia tri cua mot cau tra loi, doc duoc CA HAI hinh dang:
  *
- *   { id, answer }                        â€” dang gia trong test
- *   { id, confidence, choice?, value? }   â€” dang THAT cua L0
+ *   { id, answer }                        — dang gia trong test
+ *   { id, confidence, choice?, value? }   — dang THAT cua L0
  *
  * `src/jev/validate.js` khong bao gio tra `answer`. No tra mot object co
  * `confidence` cong `choice` hoac `value`. Ban dau `route.js` chi doc
  * `entry.answer`, nen voi L0 that MOI buoc deu bi coi la thieu cau tra loi va
- * roi vao `clarify` â€” `direct` khong bao gio chay duoc.
+ * roi vao `clarify` — `direct` khong bao gio chay duoc.
  *
  * Khong liet ke ten khoa cua L0 o day: co bat ky khoa nao khac `id`/`text`/
  * `required`/`question` nghia la cau hoi da duoc tra loi. Nho vay khi L0 doi
@@ -161,6 +161,8 @@ const ENTRY_META_KEYS = new Set(['id', 'text', 'required', 'question'])
 
 function answerValueOf(entry) {
   if (!isPlainObject(entry)) return undefined
+  // Some callers put the tool-call on the entry instead of inside `answer`.
+  if (typeof entry.tool === 'string') return { tool: entry.tool, arguments: entry.arguments }
   for (const key of ['answer', 'choice', 'value']) {
     if (entry[key] !== undefined) return entry[key]
   }
@@ -281,7 +283,7 @@ function argumentsFromAnswer(answer) {
  * Tham so BAT BUOC cua tung tool.
  *
  * Chi khai bao nhung tool ta chac chan. Tool khong co trong bang nay duoc coi
- * la "khong bat buoc tham so", va host se tu bao loi neu sai â€” do la viec cua
+ * la "khong bat buoc tham so", va host se tu bao loi neu sai — do la viec cua
  * host, khong phai cua cerebellum.
  *
  * Ly do ton tai: ban dau `pickToolCall` luon tra `arguments: {}`, nen mot route
@@ -321,6 +323,14 @@ export function argumentsValid(name, args) {
   if (typeof name !== 'string' || name.length === 0) return false
   if (!isPlainObject(args)) return false
   const required = REQUIRED_ARGS.get(name)
+  if (name === 'web_search') {
+    const list = args.queries
+    return (
+      Array.isArray(list) &&
+      list.length > 0 &&
+      list.every((item) => typeof item === 'string' && item.trim().length > 0)
+    )
+  }
   if (required === undefined) return false
   return required.every((key) =>
     MAY_BE_EMPTY.has(key) ? typeof args[key] === 'string' : hasNonEmptyString(args[key]),
@@ -386,7 +396,7 @@ export function routeDecision(answers, view, summary) {
 
     // Chi con van ban nguoi dung chua xu ly moi passthrough. "Tool vua tra
     // ket qua" khong duoc dua vao day: no dung khi BAT KY tool nao tra ket
-    // qua, trong khi contract chi muon passthrough khi tool tra LOI â€” va
+    // qua, trong khi contract chi muon passthrough khi tool tra LOI — va
     // `view` khong co tin hieu loi. Neu can, them truong do vao `view` truoc.
     if (hasPendingUserText(safeView)) {
       return decision('passthrough', REASONS.passthrough)

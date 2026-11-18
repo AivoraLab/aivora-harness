@@ -50,8 +50,15 @@ test('empty logPath writes nothing into HOME', () => {
     apply(fakeCtx(), { enabled: true, enabledSessions: [SESSION], logPath: '' })
     assert.deepEqual(readdirSync(dir), [])
   } finally {
-    process.env.USERPROFILE = savedProfile
-    process.env.HOME = savedHome
+    restoreEnv('USERPROFILE', savedProfile)
+    restoreEnv('HOME', savedHome)
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+// Only restore when the variable existed: writing the literal "undefined" back
+// leaves a fake path in the environment for the rest of the process.
+function restoreEnv(name, value) {
+  if (value === undefined) delete process.env[name]
+  else process.env[name] = value
+}

@@ -32,12 +32,16 @@ test('grep va glob can pattern', () => {
   assert.equal(argumentsValid('glob', {}), false)
 })
 
-test('web_search can queries, web_fetch can url', () => {
-  // Ten tham so cua web_search la `queries`, khong phai `query`.
+test('web_search can queries la mang khong rong, web_fetch can url', () => {
+  // Ten tham so la `queries`, va no phai la MANG chuoi khong rong.
   assert.equal(argumentsValid('web_search', {}), false)
   assert.equal(argumentsValid('web_search', { query: 'x' }), false)
-  assert.equal(argumentsValid('web_search', { queries: 'x' }), true)
-  assert.equal(argumentsValid('web_fetch', { queries: 'x' }), false)
+  assert.equal(argumentsValid('web_search', { queries: 'x' }), false)
+  assert.equal(argumentsValid('web_search', { queries: [] }), false)
+  assert.equal(argumentsValid('web_search', { queries: ['  '] }), false)
+  assert.equal(argumentsValid('web_search', { queries: ['x'] }), true)
+  assert.equal(argumentsValid('web_search', { queries: ['x', 'y'] }), true)
+  assert.equal(argumentsValid('web_fetch', { queries: ['x'] }), false)
   assert.equal(argumentsValid('web_fetch', { url: 'https://example.com' }), true)
 })
 
