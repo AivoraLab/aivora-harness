@@ -28,8 +28,7 @@
  * Khong import `@deepseek-ai/*`.
  */
 import { appendFileSync, mkdirSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { homedir } from 'node:os'
+import { dirname } from 'node:path'
 import { buildView } from './view.js'
 import { toolSummary } from './profiles.js'
 import { compileQuestions } from './compile.js'
@@ -97,13 +96,11 @@ function createLog(path) {
 export function apply(ctx, rawConfig) {
   const config = normalize(rawConfig)
   const logger = ctx?.logger
-  // `logPath: ''` nghia la thu muc mac dinh duoi DSH home, khong phai "khong
-  // ghi". Neu mac dinh la khong ghi thi buoc shadow 24h cua Dot 3 khong co
-  // bang chung nao, va mot loi im lang se khong ai thay. Cung quy uoc voi
-  // `telemetryDir` cua L0.
-  const logPath =
-    config.logPath || join(homedir(), '.dsh', 'plugins', 'aivora-harness', 'cerebellum.jsonl')
-  const log = createLog(logPath)
+  // `logPath: ''` nghia la KHONG ghi. Muon chay shadow 24h thi phai bat tay,
+  // cung luc voi `enabledSessions`: khong co session nao duoc bat thi shadow
+  // chi ghi `skip: not-enabled`. Khong mac dinh ghi ra home — plugin khong
+  // duoc tu tao file trong thu muc nguoi dung, va hien khong co xoay vong.
+  const log = createLog(config.logPath)
 
   if (!config.enabled) {
     logger?.info?.('aivora-cerebellum: enabled=false, khong dang ky listener')

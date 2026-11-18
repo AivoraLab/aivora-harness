@@ -262,28 +262,38 @@ function argumentsFromAnswer(answer) {
  * `direct` cho `read` se phat ra `read({})` va tool that bai ngay lan dau. Do
  * la mot tool-call luon hong, khong phai mot quyet dinh.
  */
-const REQUIRED_ARGS = {
-  read: ['file_path'],
-  write: ['file_path'],
-  edit: ['file_path'],
-  grep: ['pattern'],
-  glob: ['pattern'],
-}
+const REQUIRED_ARGS = new Map([
+  ['read', ['file_path']],
+  ['write', ['file_path', 'content']],
+  ['edit', ['file_path', 'old_string', 'new_string']],
+  ['grep', ['pattern']],
+  ['glob', ['pattern']],
+  ['web_search', ['query']],
+  ['web_fetch', ['url']],
+])
 
 function hasNonEmptyString(value) {
   return typeof value === 'string' && value.trim().length > 0
 }
 
-/** Tool-call chi hop le khi moi tham so bat buoc co mat va khac rong. */
+/**
+ * Tool-call chi hop le khi moi tham so bat buoc co mat va khac rong.
+ *
+ * Hai dieu quan trong:
+ *
+ * 1. Dung `Map`, khong dung object: `REQUIRED_ARGS['constructor']` se di theo
+ *    prototype chain va tra ve `Object`, roi `.every` nem. Ten tool do
+ *    `TOOL_NAME_RE` chap nhan, nen day la duong that, khong phai gia thuyet.
+ * 2. Tool khong co trong bang thi **tu choi** (fail closed), khong phai chap
+ *    nhan. Ta khong chung minh duoc mot call hop le thi khong phuc vu; phuc vu
+ *    mot call chac chan hong con te hon.
+ */
 export function argumentsValid(name, args) {
+  if (typeof name !== 'string' || name.length === 0) return false
   if (!isPlainObject(args)) return false
-  const required = REQUIRED_ARGS[name]
-  if (!required) return true
+  const required = REQUIRED_ARGS.get(name)
+  if (required === undefined) return false
   return required.every((key) => hasNonEmptyString(args[key]))
-}
-
-function pickToolCall(answers, view, summary) {
-  return pickRawToolCall(answers, view, summary)
 }
 
 function pickRawToolCall(answers, view, summary) {
@@ -359,7 +369,7 @@ export function routeDecision(answers, view, summary) {
       return decision('delegate', REASONS.delegate)
     }
 
-    return decision('direct', REASONS.direct, pickToolCall(rawAnswers, safeView, safeSummary))
+    return decision('direct', REASONS.direct, pickRawToolCall(rawAnswers, safeView, safeSummary))
   } catch {
     return decision('direct', REASONS.direct, { name: 'read', arguments: {} })
   }

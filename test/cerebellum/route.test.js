@@ -1,7 +1,7 @@
 /** Test cho route.js: first-win, reason an dinh, direct luon co toolCall. */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { routeDecision } from '../../src/cerebellum/route.js'
+import { routeDecision, argumentsValid } from '../../src/cerebellum/route.js'
 
 const REASON = {
   stop: 'stop: khong co cau tra loi hoac turn da ket thuc',
