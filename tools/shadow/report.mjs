@@ -245,7 +245,7 @@ function decideVerdict(input) {
     return {
       code: 'BLOCKED',
       detail:
-        'Moi buoc deu `skip: invalid-call`: guard da pass nhung tool-call thieu tham so bat buoc. Log ghi truoc #17 thi binh thuong; log sau #20/#21 thi can xem.',
+        'Khong co `would-serve` va co it nhat mot buoc `skip: invalid-call`: guard da pass nhung tool-call thieu tham so bat buoc. Log ghi truoc #17 thi binh thuong; log sau #20/#21 thi can xem.',
     }
   }
   if (input.wouldServe === 0) {
@@ -312,7 +312,7 @@ export function formatReport(summary, meta = {}) {
     }
   }
   if (summary.wouldServe === 0 && summary.invalidCall > 0) {
-    missing.push('- Moi buoc deu `invalid-call`: thieu tham so bat buoc. Truoc #17 la binh thuong; sau #20/#21 thi can xem.')
+    missing.push('- Khong co `would-serve`, co buoc `invalid-call`: thieu tham so bat buoc. Truoc #17 la binh thuong; sau #20/#21 thi can xem.')
   } else if (summary.wouldServe === 0) {
     missing.push('- Khong co `would-serve`: xem bang ly do.')
   }

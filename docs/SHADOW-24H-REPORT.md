@@ -160,6 +160,9 @@ Thứ cần kiểm là dòng của session trong `spec.json`/`run.json`: nó ph�
 có `skip: not-enabled` là session **không** được bật, không phải session đang chạy
 shadow.
 
+Nếu **hai** session đều có quyết định, đó mới là lớp phủ bắt nhầm session: lớp phủ
+chỉ bật đúng một id.
+
 ## 7. Tín hiệu bất thường
 
 - `serve` > 0: **dừng lại**. Shadow không được phát stream tổng hợp. Kiểm tra
@@ -182,7 +185,7 @@ hành vi ngoài dự kiến là gì.>`
 
 ## 9. Còn thiếu để đóng cổng shadow 24h
 
-- [x] Kênh chọn tool đã xong (#15 → #17) và kênh tham số đã xong (#19 → #20/#21).
+- [x] Kênh chọn tool đã xong (#15 → #17) và kênh tham số đã xong (#20/#21).
 - [ ] Shadow đã chạy ≥ 24h trên đúng một session.
 - [ ] `serve` = 0 trong toàn bộ cửa sổ.
 - [ ] Có ít nhất một `would-serve` (nếu không, shadow chưa chứng minh được gì).
