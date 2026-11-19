@@ -69,8 +69,8 @@ test('buildSummary dem kind/reason, tinh ti le tren quyet dinh', () => {
 
   assert.equal(summary.wouldServe, 1)
   assert.equal(summary.skip, 3)
-  assert.equal(summary.decisions, 4)
-  assert.equal(summary.wouldServeRatio, 0.25)
+  assert.equal(summary.decisions, 3)
+  assert.equal(summary.wouldServeRatio, 1 / 3)
   assert.equal(summary.invalidCall, 2)
   assert.equal(summary.notEnabled, 1)
   assert.equal(summary.durationHours, 25)
@@ -215,5 +215,94 @@ test('main tra ma loi cho thieu file va tham so sai', () => {
     assert.equal(main([], cap.io), 2)
     assert.equal(main(['--nope'], cap.io), 2)
     assert.equal(main(['--log', join(dir, 'x'), '--min-hours', 'abc'], cap.io), 2)
+  })
+})
+
+test('main tra 6 khi ENFORCE-LEAK, ke ca co --require-would-serve', () => {
+  withTempDir((dir) => {
+    const log = writeLog(dir, ['{"event":"serve"}'])
+    const cap = capture()
+    assert.equal(main(['--log', log], cap.io), 6)
+    assert.equal(main(['--log', log, '--require-would-serve'], cap.io), 6)
+    assert.match(cap.err.join(''), /ENFORCE-LEAK/)
+  })
+})
+
+test('verdict NOT-ENABLED khi moi dong skip la not-enabled', () => {
+  const summary = buildSummary(
+    [
+      { event: 'armed' },
+      { event: 'skip', reason: 'not-enabled', sessionId: 's-1' },
+      { event: 'skip', reason: 'not-enabled', sessionId: 's-2' },
+    ],
+    WINDOW,
+  )
+  assert.equal(summary.decisions, 0)
+  assert.equal(summary.wouldServeRatio, null)
+  assert.equal(summary.verdict.code, 'NOT-ENABLED')
+})
+
+test('formatReport noi ro thieu run.json khi duration null', () => {
+  const summary = buildSummary([{ event: 'would-serve' }, { event: 'skip', reason: 'route' }])
+  const report = formatReport(summary)
+  assert.match(report, /thieu startedAtUtc\/endedAtUtc/)
+})
+
+test('ti le bo not-enabled khoi mau so', () => {
+  const summary = buildSummary(
+    [
+      { event: 'would-serve' },
+      { event: 'skip', reason: 'route' },
+      { event: 'skip', reason: 'not-enabled' },
+    ],
+    WINDOW,
+  )
+  assert.equal(summary.decisions, 2)
+  assert.equal(summary.wouldServeRatio, 0.5)
+})
+
+test('kind la dem duoc, khong crash', () => {
+  const summary = buildSummary([{ event: 'mystery' }], WINDOW)
+  assert.equal(summary.total, 1)
+  assert.equal(summary.kinds[0].key, 'mystery')
+})
+
+test('main --json va --md cung luc', () => {
+  withTempDir((dir) => {
+    const log = writeLog(dir, ['{"event":"would-serve"}'])
+    const md = join(dir, 'report.md')
+    const cap = capture()
+    assert.equal(main(['--log', log, '--json', '--md', md], cap.io), 0)
+    assert.doesNotThrow(() => JSON.parse(cap.out.join('')))
+    assert.match(readFileSync(md, 'utf8'), /## 1\. Dem theo `kind`/)
+  })
+})
+
+test('main --min-hours 0 chap nhan cua so 0h', () => {
+  withTempDir((dir) => {
+    const log = writeLog(dir, ['{"event":"would-serve"}'])
+    const runPath = join(dir, 'run.json')
+    writeFileSync(
+      runPath,
+      JSON.stringify({
+        startedAtUtc: '2026-11-18T00:00:00.000Z',
+        endedAtUtc: '2026-11-18T00:00:00.000Z',
+      }),
+    )
+    const cap = capture()
+    assert.equal(main(['--log', log, '--run', runPath, '--min-hours', '0'], cap.io), 0)
+    assert.match(cap.out.join(''), /READY/)
+  })
+})
+
+test('main --md khong ghi duong dan tuyet doi cua may', () => {
+  withTempDir((dir) => {
+    const log = writeLog(dir, ['{"event":"would-serve"}'])
+    const md = join(dir, 'report.md')
+    const cap = capture()
+    assert.equal(main(['--log', log, '--md', md], cap.io), 0)
+    const text = readFileSync(md, 'utf8')
+    assert.equal(text.includes(dir), false)
+    assert.match(text, /cerebellum\.jsonl/)
   })
 })

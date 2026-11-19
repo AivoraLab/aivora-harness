@@ -26,11 +26,24 @@
  *        [--md <out.md>] [--json] [--min-hours 24] [--require-would-serve]
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * Path for the report. Keep it relative to cwd when possible; otherwise show
+ * only the basename. The report is meant to be pasted into an issue, so an
+ * absolute machine path must not leak into it.
+ */
+function displayPath(value) {
+  if (typeof value !== 'string' || value === '') return '(khong ro)'
+  const absolute = resolve(value)
+  const rel = relative(process.cwd(), absolute)
+  if (rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)) return rel
+  return basename(absolute)
 }
 
 /**
@@ -152,15 +165,18 @@ export function buildSummary(records, options = {}) {
   const skip = kinds.get('skip') ?? 0
   const serve = kinds.get('serve') ?? 0
   const errors = kinds.get('error') ?? 0
-  const decisions = wouldServe + skip
-  const wouldServeRatio = decisions === 0 ? null : wouldServe / decisions
-
   const invalidCall = reasonCounts
     .filter((entry) => entry.kind === 'skip' && entry.reason === 'invalid-call')
     .reduce((sum, entry) => sum + entry.count, 0)
   const notEnabled = reasonCounts
     .filter((entry) => entry.kind === 'skip' && entry.reason === 'not-enabled')
     .reduce((sum, entry) => sum + entry.count, 0)
+
+  // `not-enabled` is a guard result for a session that was not opted in. The
+  // listener is global, so every other session writes it. It is not a decision
+  // of the enabled session, so it must not dilute the ratio.
+  const decisions = wouldServe + skip - notEnabled
+  const wouldServeRatio = decisions === 0 ? null : wouldServe / decisions
 
   const durationHours =
     startedAt !== null && endedAt !== null ? (endedAt - startedAt) / 3600000 : null
@@ -171,6 +187,7 @@ export function buildSummary(records, options = {}) {
     wouldServe,
     serve,
     invalidCall,
+    notEnabled,
     durationHours,
     minHours,
   })
@@ -212,6 +229,13 @@ function decideVerdict(input) {
     return { code: 'NO-DATA', detail: 'Log rong. Kiem tra logPath, sessionId va plugin da mount chua.' }
   }
   if (input.decisions === 0) {
+    if (input.notEnabled > 0) {
+      return {
+        code: 'NOT-ENABLED',
+        detail:
+          'Moi dong skip la `not-enabled`: session id trong lop phu khong khop session dang chay.',
+      }
+    }
     return {
       code: 'NO-DECISIONS',
       detail: 'Chi co dong vong doi (`armed`/`dispose`/`error`), khong co buoc quyet dinh nao.',
@@ -280,13 +304,21 @@ export function formatReport(summary, meta = {}) {
   const missing = []
   if (summary.serve > 0) missing.push('- Co dong `serve`: mode khong phai shadow, hoac plugin da phat stream.')
   if (summary.total === 0) missing.push('- Log rong: chua co buoc nao chay qua cerebellum.')
-  if (summary.decisions === 0) missing.push('- Chua co dong `would-serve`/`skip` nao.')
+  if (summary.decisions === 0) {
+    if (summary.notEnabled > 0) {
+      missing.push('- Moi dong skip la `not-enabled`: session id trong lop phu khong khop session dang chay.')
+    } else {
+      missing.push('- Chua co dong `would-serve`/`skip` nao.')
+    }
+  }
   if (summary.wouldServe === 0 && summary.invalidCall > 0) {
     missing.push('- #15: `compile.js` chua co kenh de L0 noi ten tool, nen moi buoc la `invalid-call`.')
   } else if (summary.wouldServe === 0) {
     missing.push('- Khong co `would-serve`: xem bang ly do.')
   }
-  if (summary.durationHours !== null && summary.durationHours < summary.minHours) {
+  if (summary.durationHours === null) {
+    missing.push('- Khong xac dinh duoc cua so quan sat: thieu startedAtUtc/endedAtUtc trong run.json.')
+  } else if (summary.durationHours < summary.minHours) {
     missing.push(`- Cua so quan sat moi ${summary.durationHours.toFixed(1)} h, can >= ${summary.minHours} h.`)
   }
   if (missing.length === 0) missing.push('- Khong con thieu theo cac kiem tra tu dong.')
@@ -317,8 +349,9 @@ export function formatReport(summary, meta = {}) {
     '| chi so | gia tri |',
     '|---|---:|',
     `| would-serve | ${summary.wouldServe} |`,
-    `| skip | ${summary.skip} |`,
-    `| quyet dinh (would-serve + skip) | ${summary.decisions} |`,
+    `| skip (tong) | ${summary.skip} |`,
+    `| skip not-enabled (loai khoi mau so) | ${summary.notEnabled} |`,
+    `| quyet dinh (would-serve + skip - not-enabled) | ${summary.decisions} |`,
     `| ti le would-serve | ${percent(summary.wouldServeRatio)} |`,
     `| serve (khong duoc phep o shadow) | ${summary.serve} |`,
     '',
@@ -396,6 +429,7 @@ export function main(argv, io = {}) {
   }
   if (args.help) {
     write('Dung: node tools/shadow/report.mjs --log <path> [--run <run.json>] [--md <out.md>] [--json] [--min-hours 24] [--require-would-serve]\n')
+    write('Exit: 0 ok; 2 args; 3 unreadable; 4 no would-serve; 5 cannot write --md; 6 ENFORCE-LEAK\n')
     return 0
   }
   if (!args.log) {
@@ -442,12 +476,18 @@ export function main(argv, io = {}) {
     try {
       const outPath = resolve(args.md)
       makeDir(dirname(outPath))
-      writeFile(outPath, formatReport(summary, { logPath: args.log, runPath: args.run }))
-      write(`report: da ghi ${outPath}\n`)
+      writeFile(outPath, formatReport(summary, { logPath: displayPath(args.log), runPath: displayPath(args.run) }))
+      if (args.json) writeError(`report: da ghi ${outPath}\n`)
+      else write(`report: da ghi ${outPath}\n`)
     } catch (error) {
       writeError(`report: khong ghi duoc --md ${args.md}: ${error?.message ?? error}\n`)
       return 5
     }
+  }
+
+  if (summary.verdict.code === 'ENFORCE-LEAK') {
+    writeError('report: ENFORCE-LEAK - shadow da phat stream; exit 6\n')
+    return 6
   }
 
   if (args.requireWouldServe && summary.wouldServe === 0) {

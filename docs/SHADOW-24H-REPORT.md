@@ -28,41 +28,65 @@ khi chạy thật**.
 
 ## 1. Bộ kit chạy shadow
 
-Bộ kit được tách làm hai, có chủ ý:
+The kit lives in the repo and runs with pushed files only:
 
-| Phần | Địa điểm | Có push? | Vì sao |
-|---|---|---|---|
-| Sinh overlay | `tools/shadow/overlay.mjs` | Có | Thuần, test được, không chứa đường dẫn máy |
-| Tổng hợp log | `tools/shadow/report.mjs` | Có | Thuần, test được trên CI |
-| Test | `test/shadow/*.test.js` | Có | Chạy trên CI, không cần biến môi trường |
-| Runner | `.agent/tmp/shadow-24h/run-shadow.ps1` | **Không** | Sửa profile patch và chứa đường dẫn máy |
+| Part | Path | Job |
+|---|---|---|
+| Overlay generation | `tools/shadow/overlay.mjs` | One-session YAML; refuses `enforce` |
+| Log report | `tools/shadow/report.mjs` | JSONL to `kind`/`reason` counts, ratio, table, markdown |
+| Tests | `test/shadow/*.test.js` | Run on CI; no env |
 
-Runner có các action:
+`package.json` includes `tools` in `files`, so an installed bundle gets these files.
 
-```powershell
-# Tự kiểm tra kit, không chạm profile
-.agent/tmp/shadow-24h/run-shadow.ps1 -Action Verify
+### Manual run
 
-# Chưa biết session id: đặt probe, làm việc vài phút, xem id trong log
-.agent/tmp/shadow-24h/run-shadow.ps1 -Action Apply -Discover
-.agent/tmp/shadow-24h/run-shadow.ps1 -Action Status
+1. Create `spec.json` (schema below).
+2. Generate the overlay:
 
-# Bật shadow cho đúng một session
-.agent/tmp/shadow-24h/run-shadow.ps1 -Action Apply -SessionId <session-id>
+   ```powershell
+   node tools/shadow/overlay.mjs --spec .agent/tmp/shadow-24h/spec.json --out .agent/tmp/shadow-24h/overlay.yml
+   ```
 
-# Làm việc ≥ 24h, rồi đóng cửa sổ quan sát
-.agent/tmp/shadow-24h/run-shadow.ps1 -Action Revert
-.agent/tmp/shadow-24h/run-shadow.ps1 -Action Report -Markdown
+3. Paste the `- id: aivora-cerebellum` block into `$DSH_HOME/profiles/<profile>/cordis.patch.yml` (back it up first). For a CLI profile the launcher does not block, `dsh --profile <profile> --patch <overlay.yml>` is equivalent.
+4. Work for at least 24h.
+5. Remove the block (or stop the profile) and write `run.json` (schema below).
+6. Report:
+
+   ```powershell
+   node tools/shadow/report.mjs --log .agent/tmp/shadow-24h/cerebellum.jsonl --run .agent/tmp/shadow-24h/run.json --min-hours 24 --md .agent/tmp/shadow-24h/report.md
+   ```
+
+`report.mjs` exit codes: `0` ok, `2` bad args, `3` cannot read input, `4` no `would-serve` with `--require-would-serve`, `5` cannot write `--md`, **`6` on a shadow leak** (always, independent of flags).
+
+### `spec.json`
+
+```json
+{
+  "sessionId": "<session-id>",
+  "logPath": "<absolute-path>/cerebellum.jsonl",
+  "mode": "shadow",
+  "maxInterventions": 3,
+  "budgetTokens": 24000,
+  "timeoutMs": 15000
+}
 ```
 
-Runner ghi một lớp phủ vào `$DSH_HOME/profiles/<profile>/cordis.patch.yml`, có
-backup trước mỗi lần sửa. Nó **không** sửa `cordis.patch.yml` của bundle: mặc định
-`enabledSessions: []` + `logPath: ''` vẫn còn nguyên. Profile `desktop` có
-`patchReload: live`, nên lớp phủ có hiệu lực mà không cần khởi động lại app; nếu log
-không thấy `armed`, runner cảnh báo.
+`plugin` is optional; when present, the overlay uses `- insert:` with an absolute path (for a scratch profile without the bundle).
 
-`-Action Apply` từ chối nếu đã có `run.json`; dùng `-Force` để ghi đè (log cũ được
-đổi tên, không bị xoá).
+### `run.json`
+
+```json
+{
+  "sessionId": "<session-id>",
+  "logPath": "<path>/cerebellum.jsonl",
+  "startedAtUtc": "<YYYY-MM-DDTHH:mm:ssZ>",
+  "endedAtUtc": "<YYYY-MM-DDTHH:mm:ssZ>"
+}
+```
+
+`report.mjs` reads only `startedAtUtc` and `endedAtUtc`; `--min-hours` comes from the CLI. Without `run.json` the verdict is incomplete and section 7 says what is missing.
+
+The bundle defaults do not change: `enabledSessions: []` + `logPath: ''` stay. Profile `desktop` has `patchReload: live`, so the override takes effect without restarting the app; if the log never shows `armed`, check the app.
 
 ## 2. Cửa sổ quan sát
 
@@ -106,16 +130,19 @@ không thấy `armed`, runner cảnh báo.
 
 ## 5. Tỉ lệ `would-serve` / `skip`
 
-| Chỉ số | Giá trị |
+| chi so | gia tri |
 |---|---:|
 | `would-serve` | `<n>` |
-| `skip` | `<n>` |
-| Quyết định (`would-serve` + `skip`) | `<n>` |
-| Tỉ lệ `would-serve` | `<n>%` |
-| `serve` (không được phép ở shadow) | `<n>` |
+| `skip` (tong) | `<n>` |
+| `skip` `not-enabled` (loai khoi mau so) | `<n>` |
+| quyet dinh (`would-serve` + `skip` - `not-enabled`) | `<n>` |
+| ti le `would-serve` | `<n>%` |
+| `serve` (khong duoc phep o shadow) | `<n>` |
 
-Tỉ lệ chỉ tính trên hai loại quyết định. `armed`, `dispose` và `error` không nằm
-trong mẫu số; nếu tính cả chúng, con số sẽ bị pha loãng bởi vòng đời plugin.
+The ratio counts decisions only. `not-enabled` is excluded because the listener is
+`global: true`: every other session writes it, and it is not a decision of the
+enabled session. Without this exclusion, a profile with many sessions dilutes the
+ratio toward zero even when the enabled session is served correctly.
 
 ## 6. Theo session
 
@@ -148,7 +175,8 @@ hành vi ngoài dự kiến là gì.>`
 - [ ] `serve` = 0 trong toàn bộ cửa sổ.
 - [ ] Có ít nhất một `would-serve` (nếu không, shadow chưa chứng minh được gì).
 - [ ] Không có lệch hành vi ngoài dự kiến.
-- [ ] Đã `-Action Revert`; profile patch trở lại không có lớp phủ.
+- [ ] Removed the block from the profile patch (or stopped the profile).
+- [ ] `report.mjs` exit 0 (not 6).
 - [ ] Báo cáo đã đăng vào issue #8 (và #4 nếu là báo cáo đợt).
 
 ## 10. Ví dụ cách điền (số liệu giả, không phải bằng chứng)
