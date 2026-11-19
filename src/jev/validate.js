@@ -94,6 +94,10 @@ export function validateAnswers(envelope, questions) {
       confidence: answer.confidence,
       probabilities: Object.fromEntries(criteria.map((c) => [c, probabilities[c]])),
     }
+    // `arguments` is the only channel L0 has for tool parameters. It is passed
+    // through untouched: `argumentsValid` in cerebellum is the gate that decides
+    // whether a call is executable, not this validator.
+    if (answer.arguments !== undefined) answers[key].arguments = answer.arguments
   }
 
   const usage = {

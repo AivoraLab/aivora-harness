@@ -60,21 +60,24 @@ function options(overrides = {}) {
 /**
  * Service L0 gia: tra loi dep, khong degraded.
  *
- * Cau tra loi dau tien la mot tool-call HOP LE (co du tham so bat buoc), vi
- * cong phuc vu se tu choi mot `direct` khong thuc thi duoc.
+ * Cau tra loi dau tien la cau hoi chon tool (index 0), va no la mot tool-call
+ * HOP LE (co du tham so bat buoc), vi cong phuc vu se tu choi mot `direct`
+ * khong thuc thi duoc.
  */
 function goodService() {
   return {
     decide: async (request) => ({
-      answers: (request?.questions ?? []).map((question, index) =>
-        index === 0
-          ? {
-              id: question.id,
-              text: question.text,
-              answer: { tool: 'read', arguments: { file_path: 'package.json' } },
-            }
-          : { id: question.id, text: question.text, answer: 'yes' },
-      ),
+      answers: (request?.questions ?? []).map((question, index) => {
+        if (index !== 0) return { id: question.id, confidence: 0.9 }
+        const criteria = Array.isArray(question.criteria) ? question.criteria : ['read']
+        return {
+          id: question.id,
+          choice: 'read',
+          confidence: 0.9,
+          probabilities: Object.fromEntries(criteria.map((name) => [name, name === 'read' ? 1 : 0])),
+          arguments: { file_path: 'package.json' },
+        }
+      }),
       degraded: null,
       usage: null,
       latencyMs: 1,
@@ -86,11 +89,17 @@ function goodService() {
 function unusableService() {
   return {
     decide: async (request) => ({
-      answers: (request?.questions ?? []).map((question) => ({
-        id: question.id,
-        text: question.text,
-        answer: 'yes',
-      })),
+      answers: (request?.questions ?? []).map((question, index) => {
+        if (index !== 0) return { id: question.id, confidence: 0.9 }
+        const criteria = Array.isArray(question.criteria) ? question.criteria : ['read']
+        return {
+          id: question.id,
+          choice: 'read',
+          confidence: 0.9,
+          probabilities: Object.fromEntries(criteria.map((name) => [name, name === 'read' ? 1 : 0])),
+          arguments: {},
+        }
+      }),
       degraded: null,
       usage: null,
       latencyMs: 1,

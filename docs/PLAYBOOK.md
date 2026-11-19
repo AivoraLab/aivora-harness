@@ -171,9 +171,15 @@ làm nó xảy ra". Đợt 2 có `positive-control.js` — cùng chặn seam, nh
 đúng một chunk. Nhờ nó mới chứng minh được sự im lặng là do thiết kế, không do
 thành phần kia hỏng.
 
-**Nợ đã biết:** đối chứng dương **cho tuyên bố cost-meter** hiện cần biến môi
-trường, nên trên CI nó **skip** — tức là đúng cái bẫy mà §7 cấm. Phải thêm một
-đối chứng không cần biến môi trường ở đợt sau. (Các đối chứng dương khác trong
+**Đã trả (issue #13):** đối chứng dương **cho tuyên bố cost-meter** đã có bản chạy
+trên CI. `test/cerebellum/cost-meter-silence-ci.test.js` không cần biến môi trường
+nào và không `skip`; nó khẳng định hai **điều kiện cần** — không một chunk `usage`
+nào trong mọi nhánh và mọi `Route`, và khi can thiệp thì không gọi `next()` với
+listener đăng ký `prepend: true` — rồi ghi rõ ngay đầu tệp rằng đó là điều kiện
+**cần**, không phải chứng minh trực tiếp. Tệp đó đỏ khi thêm một chunk `usage` vào
+`buildChunks` (6 test đỏ) và đỏ khi bỏ `prepend: true` (đếm được cost-meter chạy 1
+lần thay vì 0). Test cần biến môi trường vẫn giữ nguyên, và vẫn là chứng minh trực
+tiếp ở máy có cài plugin. (Các đối chứng dương khác trong
 `test/spikes/synthetic-stream.test.js` thì không cần env, nên chúng chạy trên CI.)
 
 ---
