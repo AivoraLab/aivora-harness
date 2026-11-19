@@ -6,10 +6,16 @@
  * Math.random. Cung (view, summary) luon cho cung thu tu, cung text, cung id.
  */
 import { createHash } from 'node:crypto'
+import { SAFE_TOOL_PREFERENCE } from './route.js'
 
 // Tran cung cua so cau hoi. Tang len se lam L0 tra loi dat hon ma khong
-// them quyet dinh nao.
-const MAX_QUESTIONS = 8
+// them quyet dinh nao. Mot cau hoi chon tool duoc them vao, nen tran la 9.
+const MAX_QUESTIONS = 9
+
+// Id co dinh cua cau hoi chon tool. Cau nay luon dung o index 0: route.js doc
+// dap an cua no bang `answers["0"]`, vi validate.js danh khoa theo chi so cua
+// mang `questions` chu khong theo id cau hoi.
+const TOOL_CHOICE_ID = 'tool-choice'
 
 // Nguong dem message. Co dinh de ket qua khong phu thuoc thoi diem.
 const MESSAGE_THRESHOLD = 12
@@ -164,6 +170,37 @@ function toolsetLabel(toolNames) {
   return `${toolNames.slice(0, 6).join(', ')} +${rest} (${hash(toolNames.join('|')).slice(0, 8)})`
 }
 
+/**
+ * Criteria for the tool-choice question: the read-only whitelist intersected
+ * with the tools the host actually offers.
+ *
+ * Empty means NO question. validate.js treats a question without `criteria`
+ * as a `score` question, so a "pick a tool" question with no options could
+ * never come back as a `choice`.
+ *
+ * Matching ignores case; the criteria keep the whitelist spelling so the
+ * question text and order stay stable. route.js matches tool names
+ * case-insensitively, so a case difference still resolves to the host name.
+ */
+function toolChoiceCriteria(toolNames) {
+  const present = new Set()
+  for (const name of toolNames) present.add(name.toLowerCase())
+  return SAFE_TOOL_PREFERENCE.filter((name) => present.has(name.toLowerCase()))
+}
+
+/**
+ * The tool-choice question. Its id is stable and it always sits at index 0:
+ * route.js reads its answer as `answers["0"]`, because validate.js keys
+ * answers by the array index, not by the question id.
+ */
+function toolChoiceQuestion(criteria) {
+  return {
+    id: TOOL_CHOICE_ID,
+    text: `Which tool should run next? Choose exactly one of: ${criteria.join(', ')}.`,
+    criteria,
+  }
+}
+
 function normalise(view, summary) {
   const v = asObject(view)
   const s = asObject(summary)
@@ -239,11 +276,13 @@ function buildQuestions(state) {
  *
  * @param {unknown} view { sessionId, turn, step, toolNames, lastToolName, lastRole, messageCount, hasUserText }
  * @param {unknown} summary { classes, counts, hasRunCode, hasPtc }
- * @returns {{id: string, text: string}[]} mang <= 8 cau hoi, an dinh theo dau vao
+ * @returns {{id: string, text: string, criteria?: string[]}[]} mang <= 9 cau hoi, an dinh theo dau vao
  */
 export function compileQuestions(view, summary) {
   const state = normalise(view, summary)
-  return buildQuestions(state)
-    .slice(0, MAX_QUESTIONS)
-    .map((text) => ({ id: `q-${hash(text)}`, text }))
+  const questions = buildQuestions(state).map((text) => ({ id: `q-${hash(text)}`, text }))
+  const criteria = toolChoiceCriteria(state.toolNames)
+  if (criteria.length === 0) return questions.slice(0, MAX_QUESTIONS)
+  // Tool-choice first: route.js reads answers["0"].
+  return [toolChoiceQuestion(criteria), ...questions].slice(0, MAX_QUESTIONS)
 }

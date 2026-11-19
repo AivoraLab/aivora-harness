@@ -18,19 +18,18 @@
  * Quy tac chon tool-call cho nhanh direct (day la quyet dinh thiet ke cua
  * module nay, khong phai mot chiec hop dong ben ngoai):
  *   a. Neu summary.hasPtc === true, uu tien 'run_code' (PTC chan native tool).
- *   b. Neu mot answer la object co tool/toolName/name/choice, hoac la mot
- *      chuoi mot tu trung ten tool, dung ten do - nhung chi khi tool do co
- *      trong view.toolNames, hoac la mot tool chi doc da biet khi danh sach
- *      tool trong. Khong tu y sinh tool ghi/shell tu mot cau tra loi van ban.
- *   c. Neu khong, chon tool chi doc dau tien co trong view.toolNames theo thu
- *      tu: read, grep, glob, web_search, web_fetch.
- *   d. Neu khong co tool nao trong danh sach uu tien, dung tool hop le dau
- *      tien trong view.toolNames.
- *   e. Cuoi cung fallback 'read'.
+ *   b. Nguoc lai, cau hoi chon tool la cau hoi DAU TIEN trong mang questions
+ *      (compile.js dat no o index 0), nen dap an cua no la answers["0"].
+ *      Khong quet toan bo dap an: quet se chon nham mot cau tra loi khac.
+ *   c. Ten tool trong dap an do phai co trong view.toolNames. Khong co, hoac
+ *      khong khop, thi KHONG co tool-call: route tra `clarify`, khong doan
+ *      mot tool mac dinh.
+ *   d. Arguments doc tu chinh entry (`entry.arguments`), khong qua
+ *      `answerValueOf`: voi dap an that cua L0, ham do tra ve chuoi `choice`.
  *
- * Arguments: lay answer.arguments/answer.args neu la object, con lai {}. Moi
- * toolCall luon co name khac rong va arguments la object - direct la nhanh
- * duy nhat phat stream, nen no khong bao gio duoc tra ve thieu toolCall.
+ * Khi route tra `direct`, toolCall luon co name khac rong va arguments la
+ * object. Ngoai nhanh PTC (rule a), khong co cau tra loi chon tool thi route
+ * tra `clarify` va toolCall la null.
  *
  * Nguong delegate: DELEGATE_MESSAGE_THRESHOLD = 12, tuc messageCount > 12.
  * Day la hang so co ten, khong phai so nam giua ham.
@@ -71,20 +70,9 @@ const TURN_END_VALUES = new Set([
 
 const TOOL_NAME_RE = /^[A-Za-z][A-Za-z0-9_.:-]*$/
 
-const SAFE_TOOL_PREFERENCE = ['read', 'grep', 'glob', 'web_search', 'web_fetch']
-
-const SAFE_TOOL_NAMES = new Set([
-  'read',
-  'grep',
-  'glob',
-  'list',
-  'ls',
-  'find',
-  'search',
-  'fetch',
-  'web_search',
-  'web_fetch',
-])
+// Whitelist tool chi doc. compile.js dung danh sach nay lam `criteria` cho
+// cau hoi chon tool, nen no phai xuat phat tu mot nguon duy nhat.
+export const SAFE_TOOL_PREFERENCE = ['read', 'grep', 'glob', 'web_search', 'web_fetch']
 
 function decision(kind, reason, toolCall = null) {
   return { kind, reason, toolCall }
@@ -337,6 +325,18 @@ export function argumentsValid(name, args) {
   )
 }
 
+/**
+ * Cau hoi chon tool la cau hoi DAU TIEN trong mang `questions` (compile.js dat
+ * no o index 0). `validate.js` danh khoa `answers` theo chi so cua mang, khong
+ * theo id cau hoi, nen dap an cua no la `answers["0"]` - ca khi `answers` la
+ * mang, hay la object khoa "0".."n".
+ */
+function toolChoiceAnswerOf(answers) {
+  if (answers === null || typeof answers !== 'object') return null
+  const first = answers[0]
+  return isPlainObject(first) ? first : null
+}
+
 function pickRawToolCall(answers, view, summary) {
   const available = availableTools(view)
 
@@ -346,25 +346,15 @@ function pickRawToolCall(answers, view, summary) {
     if (available.length === 0) return { name: 'run_code', arguments: {} }
   }
 
-  const entries = entriesOf(answers)
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index]
-    if (!isPlainObject(entry)) continue
-    const candidate = toolCandidateFromAnswer(answerValueOf(entry))
-    if (!candidate) continue
-    const matched = findTool(available, candidate)
-    if (matched) return { name: matched, arguments: argumentsFromAnswer(answerValueOf(entry)) }
-    if (available.length === 0 && SAFE_TOOL_NAMES.has(candidate.toLowerCase())) {
-      return { name: candidate, arguments: argumentsFromAnswer(answerValueOf(entry)) }
-    }
-  }
-
-  for (const name of SAFE_TOOL_PREFERENCE) {
-    const matched = findTool(available, name)
-    if (matched) return { name: matched, arguments: {} }
-  }
-  if (available.length > 0) return { name: available[0], arguments: {} }
-  return { name: 'read', arguments: {} }
+  const entry = toolChoiceAnswerOf(answers)
+  if (entry === null) return null
+  const candidate = toolCandidateFromAnswer(answerValueOf(entry))
+  if (!candidate) return null
+  const matched = findTool(available, candidate)
+  if (!matched) return null
+  // `arguments` nam tren entry, khong nam tren chuoi `choice`. Doc qua
+  // `answerValueOf` se nhan ve chuoi ten tool va lam mat tham so.
+  return { name: matched, arguments: argumentsFromAnswer(entry) }
 }
 
 function unwrapAnswers(answers) {
@@ -376,10 +366,10 @@ function unwrapAnswers(answers) {
  * Quyet dinh buoc tiep theo.
  *
  * Khong bao gio nem: moi dau vao, ke ca rac, deu tra ve mot object co
- * `kind` hop le. Rieng `direct` luon kem `toolCall` co name khac rong va
- * arguments la object.
+ * `kind` hop le. `direct` luon kem `toolCall` co name khac rong va arguments
+ * la object; khong co cau tra loi chon tool thi khong tra `direct`.
  *
- * @param {unknown} answers mang cau tra loi L0: { id, text, answer }
+ * @param {unknown} answers cau tra loi L0; cau chon tool la answers["0"]
  * @param {unknown} view { sessionId, turn, step, toolNames, lastToolName, lastRole, messageCount, hasUserText }
  * @param {unknown} summary { classes, counts, hasRunCode, hasPtc }
  * @returns {{kind: string, reason: string, toolCall: object|null}}
@@ -410,8 +400,12 @@ export function routeDecision(answers, view, summary) {
       return decision('delegate', REASONS.delegate)
     }
 
-    return decision('direct', REASONS.direct, pickRawToolCall(rawAnswers, safeView, safeSummary))
+    const toolCall = pickRawToolCall(rawAnswers, safeView, safeSummary)
+    if (toolCall === null) return decision('clarify', REASONS.clarify)
+    return decision('direct', REASONS.direct, toolCall)
   } catch {
-    return decision('direct', REASONS.direct, { name: 'read', arguments: {} })
+    // Khong con tool-call mac dinh: khong co cau tra loi chon tool thi khong
+    // duoc phep doan mot tool.
+    return decision('clarify', REASONS.clarify)
   }
 }
