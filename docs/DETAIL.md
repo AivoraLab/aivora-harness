@@ -80,6 +80,27 @@ Nhờ vậy một lỗi gõ trong `cordis.patch.yml` không làm hỏng cả pro
 3. **`mode` mặc định là `shadow`** — chưa có gì thực thi, nên chưa có khác biệt hành vi giữa các mode ở Đợt 1.
 4. **Số byte UTF-8 ÷ 3** là cách ước lượng token, không dùng tokenizer thật. Ước lượng bảo thủ, đủ để chặn trước khi gửi.
 
+## Ranh giới dữ liệu của view
+
+`buildView` không ghi log. Log JSONL của cerebellum chỉ có
+`event`/`reason`/`mode`/`route`/`routeReason`/`tool`/`sessionId`/`messageCount`
+(`src/cerebellum/index.js`). Nhưng `view` được gửi nguyên trong body request
+của L0: `service.decide({ state: { view, summary } })`, rồi
+`src/jev/index.js` chuyển `state` đã qua `fitBudget` vào `postDecision`.
+
+Vì vậy `view` là dữ liệu **rời máy** tới TypeSafe, không phải log nội bộ:
+
+- `toolArguments` chỉ giữ tham số của 5 tool chỉ đọc trong `criteria`
+  (`read`, `grep`, `glob`, `web_search`, `web_fetch`), không giữ `write`/`edit`.
+- Tối đa 8 khoá, 512 ký tự mỗi giá trị, 2048 ký tự tổng; quá giới hạn thì bỏ
+  toàn bộ tham số của tool đó, không cắt ngắn.
+- Không có transcript, không có nội dung message, không có `content` của tool ghi.
+- `summary` vẫn được gửi kèm; `fitBudget` có thể thu nhỏ `state` nếu vượt
+  `stateBudgetTokens`.
+
+Đây là ranh giới cần giữ khi thêm trường mới vào `view`: nếu trường đó chứa
+dữ liệu người dùng, nó sẽ đi tới TypeSafe chứ không chỉ nằm trong log.
+
 ## Cấu trúc mã
 
 ```
