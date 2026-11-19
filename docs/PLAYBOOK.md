@@ -287,9 +287,9 @@ nhánh filesystem của guard và ở các bẫy test.
 | `d7cb03b` (sau PR #17) | **failure** |
 | `4979d22` (sau PR #20) | **success** |
 
-`MERGEABLE` chỉ nghĩa là không xung đạt, không chạy lại test trên kết quả
-**sau** merge. Mọi PR xanh trên base của nó không chứng minh được `main` xanh
-sau khi merge.
+`MERGEABLE` chỉ nghĩa là hai nhánh không xung đạt, không chạy lại test trên
+kết quả **sau** merge. Mọi PR xanh trên base của nó không chứng minh được
+`main` xanh sau khi merge.
 
 ---
 
