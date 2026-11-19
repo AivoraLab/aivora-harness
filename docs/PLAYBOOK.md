@@ -270,10 +270,26 @@ nhánh filesystem của guard và ở các bẫy test.
 - [ ] `npm test` **0 fail** ở cả hai chế độ, và **0 skip** ở chế độ có biến môi trường
 - [ ] `npm run guards` 4/4
 - [ ] CI xanh trên ubuntu **và** windows
+- [ ] Sau mọi lần merge, CI trên `main` đã xanh lại **trước khi** merge PR tiếp theo
 - [ ] Nếu có thu hẹp phạm vi một luật `.gitignore`, guard tương ứng đã được làm chặt **trong cùng PR**
 - [ ] Mọi kết luận bị rút lại đã ghi vào biên bản, kèm lý do
 - [ ] Giới hạn đã ghi rõ: cái gì **chưa** kiểm được
 - [ ] Báo cáo đã đăng vào issue nhật ký
+
+### 7.1. Thứ tự merge
+
+Đây là luật, không phải lời khuyên: merge xong một PR thì phải đợi CI trên
+`main` xanh lại rồi mới merge PR tiếp theo.
+
+| `main` | Kết quả CI |
+|---|---|
+| `50933d7` (sau PR #16) | **success** |
+| `d7cb03b` (sau PR #17) | **failure** |
+| `4979d22` (sau PR #20) | **success** |
+
+`MERGEABLE` chỉ nghĩa là hai nhánh không xung đột, không chạy lại test trên
+kết quả **sau** merge. Mọi PR xanh trên base của nó không chứng minh được
+`main` xanh sau khi merge.
 
 ---
 
@@ -305,6 +321,12 @@ vòng hai đều phải qua một vòng nữa; nếu bỏ qua, ghi lý do vào b
 Điều đáng chú ý thứ hai: **agent số 10 mới là người cứu kết quả.** Không có nó, tôi
 đã merge một bằng chứng luôn đúng. Chi phí của nó là một lần gọi; giá trị là toàn
 bộ tiêu chí 2.
+
+**Một lần vi phạm khác, lần này của lead:** `main` đã từng đỏ vì merge sai
+thứ tự. `main` @ `50933d7` xanh, `d7cb03b` đỏ, và chỉ được sửa ở `4979d22`.
+Nguyên nhân: #17 đổi hợp đồng `src/cerebellum/route.js`, #16 viết test theo
+hợp đồng trước đó; mọi PR xanh trên base của nó. Từ nay, sau mọi lần merge
+phải đợi CI trên `main` xanh lại (mục §7.1).
 
 ---
 
