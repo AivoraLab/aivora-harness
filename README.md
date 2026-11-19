@@ -95,6 +95,8 @@ Row `aivora-cerebellum`. Mặc định **tắt việc phục vụ**, kể cả k
 
 Shadow sẽ ghi `would-serve` / `skip` kèm lý do cho từng bước, nhưng không bao giờ phát stream tổng hợp.
 
+Hướng dẫn chạy shadow 24h và mẫu báo cáo: [`docs/SHADOW-24H-REPORT.md`](docs/SHADOW-24H-REPORT.md).
+
 ## API
 
 ```js
