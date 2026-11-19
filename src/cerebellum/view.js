@@ -5,6 +5,7 @@
  * giu toan bo message. Module thuan: khong doc dong ho, khong doc mang, khong
  * doc bien moi truong.
  */
+import { SAFE_TOOL_PREFERENCE } from './route.js'
 
 const ROLES = new Set(['user', 'assistant', 'tool'])
 
@@ -77,6 +78,201 @@ function hasUserText(messages) {
   return false
 }
 
+// Chi giu tham so cua nhung tool ma cau hoi chon tool co the chon. Tool ghi
+// (write/edit) khong bao gio duoc L0 chon, va content cua no co the rat lon;
+// mang no vao view la mang transcript vao log.
+const REMEMBERED_TOOLS = new Set(SAFE_TOOL_PREFERENCE.map((name) => name.toLowerCase()))
+
+// Tran kich thuoc tham so duoc mang vao view. View duoc ghi log/telemetry, nen
+// khong duoc chua toan bo transcript hay content cua write/edit.
+const MAX_ARGUMENT_KEYS = 8
+const MAX_ARGUMENT_TEXT = 512
+const MAX_ARGUMENT_LIST = 8
+const MAX_ARGUMENTS_CHARS = 2048
+
+/** Object thuong, khong phai mang/null. */
+function isPlainRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
+ * Sao chep mot object tham so voi gioi han. Tra null neu khong an toan.
+ *
+ * Chi nhan chuoi, so huu han, boolean, va mang chuoi. Object long nhau bi tu
+ * choi: mot `content` cua write co the la object lon, va view khong duoc mang
+ * transcript. Tham so dai hon tran bi tu choi, khong bi cat ngan: mot duong
+ * dan bi cat la mot duong dan khac.
+ */
+function safeArguments(value) {
+  if (!isPlainRecord(value)) return null
+  let entries
+  try {
+    entries = Object.entries(value)
+  } catch {
+    return null
+  }
+  const out = {}
+  let keys = 0
+  for (const [key, item] of entries) {
+    if (keys >= MAX_ARGUMENT_KEYS) return null
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') return null
+    if (typeof item === 'string') {
+      if (item.length > MAX_ARGUMENT_TEXT) return null
+      out[key] = item
+      keys += 1
+      continue
+    }
+    if (typeof item === 'number' && Number.isFinite(item)) {
+      out[key] = item
+      keys += 1
+      continue
+    }
+    if (typeof item === 'boolean') {
+      out[key] = item
+      keys += 1
+      continue
+    }
+    if (Array.isArray(item)) {
+      if (item.length === 0 || item.length > MAX_ARGUMENT_LIST) return null
+      const list = []
+      for (const entry of item) {
+        if (typeof entry !== 'string' || entry.length > MAX_ARGUMENT_TEXT) return null
+        list.push(entry)
+      }
+      out[key] = list
+      keys += 1
+      continue
+    }
+    return null
+  }
+  if (keys === 0) return null
+  let text
+  try {
+    text = JSON.stringify(out)
+  } catch {
+    return null
+  }
+  if (typeof text !== 'string' || text.length > MAX_ARGUMENTS_CHARS) return null
+  return out
+}
+
+/** Doc `arguments` cua mot tool-call: chuoi JSON, khong phai object. */
+function parseArguments(text) {
+  if (typeof text !== 'string' || text.trim() === '') return null
+  let parsed
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return null
+  }
+  return safeArguments(parsed)
+}
+
+/**
+ * Moi tool-call trong transcript, theo thu tu xuat hien. Khong doc `arguments`
+ * o day: `lastToolName` can ca nhung call co arguments hong.
+ *
+ * Hinh dang that (DSH 0.2.2-rc.3): role `assistant`, content block
+ * `{ type: 'tool-call', id, name, arguments: '<json string>' }`.
+ */
+function toolCallsOf(messages) {
+  const calls = []
+  for (const message of messages) {
+    const record = asRecord(message)
+    if (record === null || record.role !== 'assistant') continue
+    const content = record.content
+    if (!Array.isArray(content)) continue
+    for (const block of content) {
+      const part = asRecord(block)
+      if (part === null || part.type !== 'tool-call') continue
+      const name = stringOrNull(part.name)
+      if (name === null) continue
+      calls.push({ id: stringOrNull(part.id), name, arguments: part.arguments })
+    }
+  }
+  return calls
+}
+
+/** Id cua mot tool-result, ho tro ca `toolCallId` va block `tool-result` cu.
+ *
+ * Hinh dang that: role `tool`, `toolCallId`, content la text block; `isError`
+ * chi co mat khi that bai (false bi bo khoi message).
+ */
+function toolResultIdOf(record) {
+  const direct = stringOrNull(record.toolCallId)
+  if (direct !== null) return direct
+  if (!Array.isArray(record.content)) return null
+  for (const block of record.content) {
+    const part = asRecord(block)
+    if (part !== null && part.type === 'tool-result' && stringOrNull(part.id) !== null) {
+      return part.id
+    }
+  }
+  return null
+}
+
+/** Tap id cua moi tool-result, ke ca that bai. */
+function toolResultIds(messages) {
+  const ids = new Set()
+  for (const message of messages) {
+    const record = asRecord(message)
+    if (record === null || record.role !== 'tool') continue
+    const id = toolResultIdOf(record)
+    if (id !== null) ids.add(id)
+  }
+  return ids
+}
+
+/** Tap id cua tool-result THANH CONG. Thieu `isError` la thanh cong. */
+function successfulToolResultIds(messages) {
+  const ids = new Set()
+  for (const message of messages) {
+    const record = asRecord(message)
+    if (record === null || record.role !== 'tool') continue
+    if (record.isError === true) continue
+    const id = toolResultIdOf(record)
+    if (id !== null) ids.add(id)
+  }
+  return ids
+}
+
+/**
+ * Tool VUA CHAY: tool-call gan nhat co ket qua (thanh cong hay that bai).
+ * Khong co ket qua nghia la no chua chay, nen khong tinh.
+ */
+function lastToolNameOf(messages) {
+  const resultIds = toolResultIds(messages)
+  let name = null
+  for (const call of toolCallsOf(messages)) {
+    if (call.id !== null && resultIds.has(call.id)) name = call.name
+  }
+  return name
+}
+
+/**
+ * Tham so cua lan goi THANH CONG gan nhat cho tung ten tool.
+ *
+ * Chi giu tool trong danh sach chi doc. Mot lan goi thanh cong co arguments
+ * hong se XOA entry cua tool do: khong duoc roi ve lan cu, vi do la mot tham
+ * so khac voi lan vua chay.
+ */
+function toolArgumentsOf(messages) {
+  const successful = successfulToolResultIds(messages)
+  const out = {}
+  for (const call of toolCallsOf(messages)) {
+    const key = call.name.toLowerCase()
+    if (!REMEMBERED_TOOLS.has(key)) continue
+    if (call.id === null || !successful.has(call.id)) continue
+    const args = parseArguments(call.arguments)
+    if (args === null) {
+      delete out[key]
+      continue
+    }
+    out[key] = args
+  }
+  return out
+}
+
 /**
  * Dung view tu options cua mot lan goi llm/stream.
  *
@@ -94,7 +290,8 @@ export function buildView(options) {
     turn: finiteOrNull(source.turn),
     step: finiteOrNull(source.step),
     toolNames,
-    lastToolName: names.length > 0 ? names[names.length - 1] : null,
+    lastToolName: lastToolNameOf(messages),
+    toolArguments: toolArgumentsOf(messages),
     lastRole: lastRoleOf(messages),
     messageCount: messages.length,
     hasUserText: hasUserText(messages),
