@@ -1,6 +1,6 @@
 # Mẫu báo cáo shadow 24h
 
-**Trạng thái:** `<BỊ CHẶN #15 | CHƯA CHẠY | ĐẠT | MỘT PHẦN | THẤT BẠI>`
+**Trạng thái:** `<CHƯA CHẠY | ĐẠT | MỘT PHẦN | THẤT BẠI>`
 **Ngày:** `<YYYY-MM-DD>`
 **Người chạy:** `<tên>`
 
@@ -16,12 +16,13 @@ tổng hợp, và sau đó không có lệch hành vi ngoài dự kiến.
 Tại thời điểm viết mẫu này:
 
 - 8 guard của L1 đã xong và có test riêng.
-- Shadow **chưa chạy**. Hai lý do, cả hai đều là chủ ý:
+- **Không còn chặn về code.** Kênh chọn tool đã vào `main` ở #17 (đóng #15); kênh
+  điền tham số đã vào `main` ở #20/#21.
+- Shadow **chưa chạy**. Hai lý do:
   1. `cordis.patch.yml` để `enabledSessions: []` và `logPath: ''`. Đây là mặc định
      an toàn: không ghi file, không phục vụ session nào.
-  2. Issue #15: `compile.js` chưa có kênh để L0 nói tên tool. Mọi bước vì vậy rơi
-     vào `skip: invalid-call`, nên một lần chạy 24h lúc này sẽ chỉ chứng minh được
-     rằng L1 chưa phục vụ được bước nào.
+  2. Cửa sổ ≥ 24h **chưa được thực hiện**. Đây là việc của người vận hành trên một
+     session thật; không agent nào chạy thay được.
 
 Vì vậy mẫu này có hai phần: **cách chạy** (đã chuẩn bị) và **các mục phải điền sau
 khi chạy thật**.
@@ -150,8 +151,14 @@ ratio toward zero even when the enabled session is served correctly.
 |---|---:|---:|---:|---:|
 | `<session-id>` | `<n>` | `<n>` | `<n>` | `<n>` |
 
-Nếu bảng này có nhiều hơn một session, lớp phủ đã bắt nhầm session. Kiểm tra lại
-`enabledSessions` và `run.json`.
+Bảng liệt kê **mọi** `sessionId` có trong log, không chỉ session được bật. Vì
+listener là `global: true`, các session khác cũng ghi `skip: not-enabled`, nên
+**nhiều dòng là bình thường** — không phải dấu hiệu lớp phủ bắt nhầm session.
+
+Thứ cần kiểm là dòng của session trong `spec.json`/`run.json`: nó phải có quyết
+định, tức `would-serve` hoặc `skip` với reason khác `not-enabled`. Một session chỉ
+có `skip: not-enabled` là session **không** được bật, không phải session đang chạy
+shadow.
 
 ## 7. Tín hiệu bất thường
 
@@ -160,8 +167,13 @@ Nếu bảng này có nhiều hơn một session, lớp phủ đã bắt nhầm 
 - `error` > 0: đọc `detail` trong log; lỗi ghi log không được làm gãy turn, nhưng
   lỗi trong `step` thì phải xem.
 - Dòng không đọc được: log bị cắt giữa dòng hoặc ghi đè; ghi lại số dòng.
-- `not-enabled` > 0: session id trong lớp phủ không khớp session đang chạy.
-- `invalid-call` > 0 và `would-serve` = 0: đúng trạng thái bị #15 chặn.
+- `not-enabled` > 0 **một mình không phải lỗi**: đó là các session khác ghi qua
+  listener `global`. Chỉ báo sai session id khi **mọi** `skip` đều là `not-enabled`
+  và `decisions` = 0 — lúc đó verdict là `NOT-ENABLED`.
+- `invalid-call` > 0 và `would-serve` = 0: guard đã pass nhưng tool-call thiếu tham
+  số bắt buộc nên không thực thi được; verdict là `BLOCKED`. Với log ghi trước #17
+  đây là trạng thái bình thường vì chưa có kênh chọn tool. Với log ghi sau #20/#21,
+  đây là chỗ phải xem: transcript không có dữ liệu để điền tham số.
 
 ## 8. Kết luận
 
@@ -170,7 +182,7 @@ hành vi ngoài dự kiến là gì.>`
 
 ## 9. Còn thiếu để đóng cổng shadow 24h
 
-- [ ] #15 đã xong: `compile.js` phát `criteria` và `route.js` đọc được tool choice.
+- [x] Kênh chọn tool đã xong (#15 → #17) và kênh tham số đã xong (#19 → #20/#21).
 - [ ] Shadow đã chạy ≥ 24h trên đúng một session.
 - [ ] `serve` = 0 trong toàn bộ cửa sổ.
 - [ ] Có ít nhất một `would-serve` (nếu không, shadow chưa chứng minh được gì).

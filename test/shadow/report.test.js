@@ -102,7 +102,7 @@ test('kind la alias cua event', () => {
   assert.equal(summary.skip, 1)
 })
 
-test('verdict BLOCKED khi moi buoc la invalid-call (#15)', () => {
+test('verdict BLOCKED khi moi buoc la invalid-call', () => {
   const records = [
     { event: 'armed' },
     { event: 'skip', reason: 'invalid-call' },

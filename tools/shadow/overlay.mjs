@@ -19,7 +19,7 @@
  *   khong cai bundle, dung de kiem tra overlay ma khong dong vao profile that.
  *
  * Tu choi `mode: enforce`. Script nay chi chuan bi shadow; bat enforce la quyet
- * dinh khac va phai lam bang tay sau khi #15 xong.
+ * dinh khac va phai lam bang tay sau khi cong shadow 24h xong (issue #8).
  *
  * Dung:
  *   node tools/shadow/overlay.mjs --spec <spec.json> [--out <overlay.yml>]
