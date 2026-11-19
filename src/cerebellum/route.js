@@ -24,8 +24,10 @@
  *   c. Ten tool trong dap an do phai co trong view.toolNames. Khong co, hoac
  *      khong khop, thi KHONG co tool-call: route tra `clarify`, khong doan
  *      mot tool mac dinh.
- *   d. Arguments doc tu chinh entry (`entry.arguments`), khong qua
- *      `answerValueOf`: voi dap an that cua L0, ham do tra ve chuoi `choice`.
+ *   d. Arguments doc tu chinh entry (`entry.arguments`) hoac payload cua entry
+ *      (`answer.arguments`), roi den `view.toolArguments` (tham so cua lan goi
+ *      tool thanh cong gan nhat trong transcript). Khong co nguon nao thi
+ *      `arguments` la object rong, va `argumentsValid` se tu choi.
  *
  * Khi route tra `direct`, toolCall luon co name khac rong va arguments la
  * object. Ngoai nhanh PTC (rule a), khong co cau tra loi chon tool thi route
@@ -268,6 +270,39 @@ function argumentsFromAnswer(answer) {
 }
 
 /**
+ * Tham so cua mot entry, doc duoc hai hinh dang:
+ *
+ *   { id, arguments }                 — arguments nam tren entry
+ *   { id, answer: { arguments } }     — arguments nam trong payload
+ *
+ * `validate.js` dat `arguments` tren entry. Nhung mot so caller dat no trong
+ * `answer`; doc ca hai khong noi hop dong, chi la khong lam mat tham so da co.
+ */
+function argumentsFromEntry(entry) {
+  const direct = argumentsFromAnswer(entry)
+  if (Object.keys(direct).length > 0) return direct
+  const payload = answerValueOf(entry)
+  if (!isPlainObject(payload)) return {}
+  return argumentsFromAnswer(payload)
+}
+
+/**
+ * Tham so da nho trong view cho mot tool. `view.toolArguments` do `view.js`
+ * dung tu transcript: chi gom tham so cua lan goi THANH CONG gan nhat, da cat
+ * do dai, va chi cho cac tool chi doc.
+ */
+function argumentsFromView(view, name) {
+  if (!isPlainObject(view)) return {}
+  const table = view.toolArguments
+  if (!isPlainObject(table)) return {}
+  const key = name.toLowerCase()
+  if (!Object.hasOwn(table, key)) return {}
+  const args = table[key]
+  if (!isPlainObject(args)) return {}
+  return { ...args }
+}
+
+/**
  * Tham so BAT BUOC cua tung tool.
  *
  * Chi khai bao nhung tool ta chac chan. Tool khong co trong bang nay duoc coi
@@ -352,9 +387,13 @@ function pickRawToolCall(answers, view, summary) {
   if (!candidate) return null
   const matched = findTool(available, candidate)
   if (!matched) return null
-  // `arguments` nam tren entry, khong nam tren chuoi `choice`. Doc qua
-  // `answerValueOf` se nhan ve chuoi ten tool va lam mat tham so.
-  return { name: matched, arguments: argumentsFromAnswer(entry) }
+  // `arguments` nam tren entry hoac trong payload cua no; ca hai deu khong
+  // nam tren chuoi `choice`. Doc qua `answerValueOf` se nhan ve chuoi ten tool
+  // va lam mat tham so. Neu L0 khong dua tham so, dung tham so cua lan goi
+  // thanh cong gan nhat trong transcript.
+  const supplied = argumentsFromEntry(entry)
+  const args = Object.keys(supplied).length > 0 ? supplied : argumentsFromView(view, matched)
+  return { name: matched, arguments: args }
 }
 
 function unwrapAnswers(answers) {
@@ -370,7 +409,7 @@ function unwrapAnswers(answers) {
  * la object; khong co cau tra loi chon tool thi khong tra `direct`.
  *
  * @param {unknown} answers cau tra loi L0; cau chon tool la answers["0"]
- * @param {unknown} view { sessionId, turn, step, toolNames, lastToolName, lastRole, messageCount, hasUserText }
+ * @param {unknown} view { sessionId, turn, step, toolNames, lastToolName, toolArguments, lastRole, messageCount, hasUserText }
  * @param {unknown} summary { classes, counts, hasRunCode, hasPtc }
  * @returns {{kind: string, reason: string, toolCall: object|null}}
  */

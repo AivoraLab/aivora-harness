@@ -9,6 +9,7 @@ const EMPTY_VIEW = {
   step: null,
   toolNames: [],
   lastToolName: null,
+  toolArguments: {},
   lastRole: null,
   messageCount: 0,
   hasUserText: false,
@@ -59,7 +60,10 @@ test('toolNames lay tu options.tools, sap xep va loai trung', () => {
     messages: [{ role: 'assistant', content: '', tool_calls: [{ name: 'web_search' }] }],
   })
   assert.deepEqual(view.toolNames, ['grep', 'read', 'write'])
-  assert.equal(view.lastToolName, 'grep')
+  // `tool_calls` khong phai hinh dang that; tool-call that nam trong `content`
+  // voi `type: 'tool-call'`. Khong co no thi khong co tool nao da chay.
+  assert.equal(view.lastToolName, null)
+  assert.deepEqual(view.toolArguments, {})
 })
 
 test('khong co tool-call: toolNames rong, lastToolName null', () => {

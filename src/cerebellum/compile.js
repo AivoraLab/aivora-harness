@@ -205,9 +205,9 @@ function normalise(view, summary) {
   const v = asObject(view)
   const s = asObject(summary)
   const toolNames = asToolNames(read(v, 'toolNames'))
-  const lastToolName =
-    asText(read(v, 'lastToolName')) ||
-    (toolNames.length > 0 ? toolNames[toolNames.length - 1] : '')
+  // Khong roi ve tool cuoi trong toolNames: do la tool KHA DUNG, khong phai
+  // tool vua chay. view.js tinh lastToolName tu transcript.
+  const lastToolName = asText(read(v, 'lastToolName'))
   const classes = asClasses(read(s, 'classes'))
 
   return {
