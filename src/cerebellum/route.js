@@ -24,10 +24,10 @@
  *   c. Ten tool trong dap an do phai co trong view.toolNames. Khong co, hoac
  *      khong khop, thi KHONG co tool-call: route tra `clarify`, khong doan
  *      mot tool mac dinh.
- *   d. Arguments doc tu chinh entry (`entry.arguments`) hoac payload cua entry
- *      (`answer.arguments`), roi den `view.toolArguments` (tham so cua lan goi
- *      tool thanh cong gan nhat trong transcript). Khong co nguon nao thi
- *      `arguments` la object rong, va `argumentsValid` se tu choi.
+ *   d. Arguments doc tu chinh entry (`entry.arguments`), roi den
+ *      `view.toolArguments` (tham so cua lan goi tool thanh cong gan nhat
+ *      trong transcript). Khong co nguon nao thi `arguments` la object rong,
+ *      va `argumentsValid` se tu choi.
  *
  * Khi route tra `direct`, toolCall luon co name khac rong va arguments la
  * object. Ngoai nhanh PTC (rule a), khong co cau tra loi chon tool thi route
@@ -71,10 +71,6 @@ const TURN_END_VALUES = new Set([
 ])
 
 const TOOL_NAME_RE = /^[A-Za-z][A-Za-z0-9_.:-]*$/
-
-// Whitelist tool chi doc. compile.js dung danh sach nay lam `criteria` cho
-// cau hoi chon tool, nen no phai xuat phat tu mot nguon duy nhat.
-export const SAFE_TOOL_PREFERENCE = ['read', 'grep', 'glob', 'web_search', 'web_fetch']
 
 function decision(kind, reason, toolCall = null) {
   return { kind, reason, toolCall }
@@ -262,28 +258,11 @@ function toolCandidateFromAnswer(answer) {
   return null
 }
 
-function argumentsFromAnswer(answer) {
-  if (!isPlainObject(answer)) return {}
-  const args = answer.arguments ?? answer.args
+function argumentsFromEntry(entry) {
+  if (!isPlainObject(entry)) return {}
+  const args = entry.arguments ?? entry.args
   if (isPlainObject(args)) return { ...args }
   return {}
-}
-
-/**
- * Tham so cua mot entry, doc duoc hai hinh dang:
- *
- *   { id, arguments }                 — arguments nam tren entry
- *   { id, answer: { arguments } }     — arguments nam trong payload
- *
- * `validate.js` dat `arguments` tren entry. Nhung mot so caller dat no trong
- * `answer`; doc ca hai khong noi hop dong, chi la khong lam mat tham so da co.
- */
-function argumentsFromEntry(entry) {
-  const direct = argumentsFromAnswer(entry)
-  if (Object.keys(direct).length > 0) return direct
-  const payload = answerValueOf(entry)
-  if (!isPlainObject(payload)) return {}
-  return argumentsFromAnswer(payload)
 }
 
 /**

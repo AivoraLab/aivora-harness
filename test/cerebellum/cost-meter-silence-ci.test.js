@@ -138,18 +138,30 @@ function manyMessages(count) {
 /**
  * Service L0 gia: moi cau hoi deu co cau tra loi, cau dau la mot tool-call HOP
  * LE (du tham so bat buoc) - neu khong, cong phuc vu tu choi mot `direct`.
+ *
+ * Dang tra ve dung hinh dang THAT cua L0 (`validate.js`): `answers` la object
+ * khoa theo chi so cau hoi dang chuoi ("0".."n"), entry cua cau chon tool co
+ * `choice`, `confidence`, `probabilities`, va `arguments` nam TREN entry.
  */
 function directService() {
   return {
     decide: async (request) => ({
-      answers: (request?.questions ?? []).map((question, index) =>
-        index === 0
-          ? {
-              id: question.id,
-              text: question.text,
-              answer: { tool: 'read', arguments: { file_path: 'package.json' } },
-            }
-          : { id: question.id, text: question.text, answer: 'yes' },
+      answers: Object.fromEntries(
+        (request?.questions ?? []).map((question, index) => {
+          if (index !== 0) return [String(index), { confidence: 0.9 }]
+          const criteria = Array.isArray(question.criteria) ? question.criteria : ['read']
+          return [
+            String(index),
+            {
+              choice: 'read',
+              confidence: 0.9,
+              probabilities: Object.fromEntries(
+                criteria.map((name) => [name, name === 'read' ? 1 : 0]),
+              ),
+              arguments: { file_path: 'package.json' },
+            },
+          ]
+        }),
       ),
       degraded: null,
       usage: null,

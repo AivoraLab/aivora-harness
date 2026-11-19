@@ -20,6 +20,18 @@ export const TOOL_CLASSES = Object.freeze([
   'other',
 ])
 
+/**
+ * Whitelist tool chi doc. Day la nguon duy nhat cho `criteria` cua cau hoi
+ * chon tool (compile.js) va cho danh sach tool ma view.js nho tham so.
+ */
+export const SAFE_TOOL_PREFERENCE = Object.freeze([
+  'read',
+  'grep',
+  'glob',
+  'web_search',
+  'web_fetch',
+])
+
 /** Bang tra cuu ten -> nhom. Dung Map de ten nhu '__proto__' khong lam hong. */
 const CLASS_BY_NAME = new Map([
   ['read', 'read'],

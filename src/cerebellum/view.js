@@ -5,7 +5,7 @@
  * giu toan bo message. Module thuan: khong doc dong ho, khong doc mang, khong
  * doc bien moi truong.
  */
-import { SAFE_TOOL_PREFERENCE } from './route.js'
+import { SAFE_TOOL_PREFERENCE } from './profiles.js'
 
 const ROLES = new Set(['user', 'assistant', 'tool'])
 
@@ -80,11 +80,14 @@ function hasUserText(messages) {
 
 // Chi giu tham so cua nhung tool ma cau hoi chon tool co the chon. Tool ghi
 // (write/edit) khong bao gio duoc L0 chon, va content cua no co the rat lon;
-// mang no vao view la mang transcript vao log.
+// mang no vao view la mang transcript ra khoi may toi L0.
 const REMEMBERED_TOOLS = new Set(SAFE_TOOL_PREFERENCE.map((name) => name.toLowerCase()))
 
-// Tran kich thuoc tham so duoc mang vao view. View duoc ghi log/telemetry, nen
-// khong duoc chua toan bo transcript hay content cua write/edit.
+// Tran kich thuoc tham so duoc mang vao view. View KHONG duoc ghi vao log
+// JSONL: index.js chi ghi event/reason/mode/route/tool/sessionId/messageCount.
+// Nhung view nam trong body request gui L0 (`state: { view, summary }`), nen
+// duong dan file, pattern grep, URL web_fetch roi khoi may toi TypeSafe. Vi
+// vay chi giu tham so cua 5 tool chi doc, da gioi han do dai.
 const MAX_ARGUMENT_KEYS = 8
 const MAX_ARGUMENT_TEXT = 512
 const MAX_ARGUMENT_LIST = 8
@@ -252,17 +255,24 @@ function lastToolNameOf(messages) {
 /**
  * Tham so cua lan goi THANH CONG gan nhat cho tung ten tool.
  *
- * Chi giu tool trong danh sach chi doc. Mot lan goi thanh cong co arguments
+ * Chi giu tool trong danh sach chi doc. Mot lan goi THANH CONG co arguments
  * hong se XOA entry cua tool do: khong duoc roi ve lan cu, vi do la mot tham
- * so khac voi lan vua chay.
+ * so khac voi lan vua chay. Mot lan goi THAT BAI cung XOA entry: tham so cua
+ * lan thanh cong truoc do khong con la "lan goi gan nhat", va phat lai no la
+ * doan.
  */
 function toolArgumentsOf(messages) {
+  const resultIds = toolResultIds(messages)
   const successful = successfulToolResultIds(messages)
   const out = {}
   for (const call of toolCallsOf(messages)) {
     const key = call.name.toLowerCase()
     if (!REMEMBERED_TOOLS.has(key)) continue
-    if (call.id === null || !successful.has(call.id)) continue
+    if (call.id === null || !resultIds.has(call.id)) continue
+    if (!successful.has(call.id)) {
+      delete out[key]
+      continue
+    }
     const args = parseArguments(call.arguments)
     if (args === null) {
       delete out[key]

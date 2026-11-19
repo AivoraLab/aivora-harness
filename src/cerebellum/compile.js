@@ -6,7 +6,7 @@
  * Math.random. Cung (view, summary) luon cho cung thu tu, cung text, cung id.
  */
 import { createHash } from 'node:crypto'
-import { SAFE_TOOL_PREFERENCE } from './route.js'
+import { SAFE_TOOL_PREFERENCE } from './profiles.js'
 
 // Tran cung cua so cau hoi. Tang len se lam L0 tra loi dat hon ma khong
 // them quyet dinh nao. Mot cau hoi chon tool duoc them vao, nen tran la 9.
