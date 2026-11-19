@@ -63,7 +63,8 @@ test('doi toolNames trong khi lastToolName giu nguyen van doi id', () => {
 
 test('id sinh tu noi dung, khong tu vi tri trong mang', () => {
   const a = compileQuestions(view({ toolNames: ['read'], lastToolName: 'read' }), summary())
-  const b = compileQuestions(view({ toolNames: ['bash'], lastToolName: 'bash' }), summary())
+  // Cung toolNames de cau hoi chon tool giong het nhau; chi lastToolName doi.
+  const b = compileQuestions(view({ toolNames: ['read'], lastToolName: 'grep' }), summary())
 
   const changed = a
     .map((question, index) => (question.text !== b[index].text ? index : -1))
@@ -80,7 +81,7 @@ test('id sinh tu noi dung, khong tu vi tri trong mang', () => {
   assert.deepEqual(ids(a), [...new Set(ids(a))])
 })
 
-test('luon co toi da 8 cau hoi voi moi kieu view', () => {
+test('luon co toi da 9 cau hoi voi moi kieu view', () => {
   const cases = [
     [undefined, undefined],
     [{}, {}],
@@ -108,11 +109,13 @@ test('luon co toi da 8 cau hoi voi moi kieu view', () => {
     const out = compileQuestions(rawView, rawSummary)
     assert.ok(Array.isArray(out))
     assert.ok(out.length > 0)
-    assert.ok(out.length <= 8, `khong duoc qua 8, nhan duoc ${out.length}`)
+    assert.ok(out.length <= 9, `khong duoc qua 9, nhan duoc ${out.length}`)
     assert.equal(new Set(ids(out)).size, out.length, 'id phai duy nhat')
     for (const question of out) {
       assert.equal(typeof question.id, 'string')
-      assert.match(question.id, /^q-[0-9a-f]{16}$/)
+      if (question.id !== 'tool-choice') {
+        assert.match(question.id, /^q-[0-9a-f]{16}$/)
+      }
       assert.equal(typeof question.text, 'string')
       assert.ok(question.text.length > 0)
     }
@@ -167,7 +170,7 @@ test('dau vao rac khong nem, tra mang hop le', () => {
       out = compileQuestions(rawView, rawSummary)
     })
     assert.ok(Array.isArray(out))
-    assert.ok(out.length <= 8)
+    assert.ok(out.length <= 9)
     for (const question of out) {
       assert.equal(typeof question.id, 'string')
       assert.equal(typeof question.text, 'string')

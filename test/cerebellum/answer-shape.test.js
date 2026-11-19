@@ -1,6 +1,7 @@
-// The answer shape L0 actually returns. Without this test, the round-3 defect
-// (route.js reading only `entry.answer`) can come back silently: with real L0
-// output every step would look unanswered and fall into `clarify`.
+// The answer shape L0 actually returns, under the tool-choice contract: the
+// first answer (index 0) is the tool choice, the rest are scores. Without this
+// test, the round-3 defect (route.js reading only `entry.answer`) can come back
+// silently: with real L0 output every step would look unanswered.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { routeDecision } from '../../src/cerebellum/route.js'
@@ -23,34 +24,49 @@ function summary(overrides = {}) {
   return { classes: ['read'], counts: { read: 1 }, hasRunCode: false, hasPtc: false, ...overrides }
 }
 
-test('L0 score answer {confidence} counts as answered', () => {
-  const answers = [{ id: '0', confidence: 0.9 }]
+function choice(overrides = {}) {
+  return {
+    id: 'tool-choice',
+    choice: 'read',
+    confidence: 0.9,
+    probabilities: { read: 0.9, grep: 0.1 },
+    ...overrides,
+  }
+}
+
+test('L0 score answers after the tool choice are not "missing"', () => {
+  const answers = {
+    0: choice(),
+    1: { confidence: 0.4 },
+    2: { confidence: 0.9 },
+  }
   const result = routeDecision(answers, view(), summary())
   assert.notEqual(result.kind, 'clarify', 'khong duoc coi la thieu cau tra loi')
   assert.equal(result.kind, 'direct')
 })
 
-test('L0 choice answer {choice} counts as answered', () => {
-  const answers = [{ id: '0', confidence: 0.8, choice: 'read' }]
-  const result = routeDecision(answers, view(), summary())
+test('L0 choice answer at index 0 names the tool', () => {
+  const result = routeDecision([choice()], view(), summary())
   assert.equal(result.kind, 'direct')
   assert.equal(result.toolCall.name, 'read')
 })
 
-test('L0 value answer {value} counts as answered', () => {
-  const answers = [{ id: '0', confidence: 0.7, value: 1 }]
+test('L0 value answer {value} does not name a tool', () => {
+  const answers = { 0: { confidence: 0.7, value: 1 }, 1: { confidence: 0.9 } }
   const result = routeDecision(answers, view(), summary())
-  assert.equal(result.kind, 'direct')
+  assert.notEqual(result.kind, 'direct')
+  assert.equal(result.toolCall, null)
 })
 
-test('answers as an object keyed by id, L0 shape', () => {
-  const answers = { 0: { confidence: 0.9 }, 1: { confidence: 0.4 } }
+test('answers as an object keyed by index, L0 shape', () => {
+  const answers = { 0: choice({ choice: 'grep', probabilities: { read: 0.1, grep: 0.9 } }), 1: { confidence: 0.4 } }
   const result = routeDecision(answers, view(), summary())
   assert.equal(result.kind, 'direct')
+  assert.equal(result.toolCall.name, 'grep')
 })
 
 test('plain object answer keeps its arguments', () => {
-  const answers = [{ id: '0', tool: 'read', arguments: { file_path: 'package.json' } }]
+  const answers = [{ id: 'tool-choice', tool: 'read', arguments: { file_path: 'package.json' } }]
   const result = routeDecision(answers, view(), summary())
   assert.equal(result.kind, 'direct')
   assert.equal(result.toolCall.name, 'read')
@@ -58,7 +74,7 @@ test('plain object answer keeps its arguments', () => {
 })
 
 test('missing answer still gives clarify', () => {
-  const answers = [{ id: '0', required: true }]
+  const answers = [{ id: 'tool-choice', required: true }]
   const result = routeDecision(answers, view(), summary())
   assert.equal(result.kind, 'clarify')
 })

@@ -12,7 +12,16 @@ const REASON = {
 }
 
 function answers(overrides = {}) {
-  return [{ id: 'op', text: 'buoc tiep theo', answer: 'read', ...overrides }]
+  return [
+    {
+      id: 'tool-choice',
+      text: 'which tool?',
+      choice: 'read',
+      confidence: 0.9,
+      probabilities: { read: 1 },
+      ...overrides,
+    },
+  ]
 }
 
 function view(overrides = {}) {
@@ -139,19 +148,26 @@ test('nhanh 5: con lai -> direct, luon co toolCall hop le', () => {
   assert.deepEqual(result.toolCall.arguments, {})
 })
 
-test('direct: answer object chon tool va chuyen tiep arguments', () => {
-  const list = [{ id: 'op', text: 'buoc tiep theo', answer: { tool: 'grep', arguments: { pattern: 'x' } } }]
+test('direct: choice chon tool va arguments tren entry duoc chuyen tiep', () => {
+  const list = [
+    {
+      id: 'tool-choice',
+      choice: 'grep',
+      confidence: 0.9,
+      probabilities: { read: 0.2, grep: 0.8 },
+      arguments: { pattern: 'x' },
+    },
+  ]
   const result = routeDecision(list, view({ toolNames: ['read', 'grep'] }), summary())
   assert.equal(result.kind, 'direct')
   assert.equal(result.toolCall.name, 'grep')
   assert.deepEqual(result.toolCall.arguments, { pattern: 'x' })
 })
 
-test('direct: khong co tool nao -> fallback read', () => {
+test('direct: khong co tool nao thi khong doan read', () => {
   const result = routeDecision(answers(), view({ toolNames: [] }), summary())
-  assert.equal(result.kind, 'direct')
-  assert.equal(result.toolCall.name, 'read')
-  assert.deepEqual(result.toolCall.arguments, {})
+  assert.equal(result.kind, 'clarify')
+  assert.equal(result.toolCall, null)
 })
 
 test('direct: PTC -> run_code', () => {
@@ -160,10 +176,10 @@ test('direct: PTC -> run_code', () => {
   assert.equal(result.toolCall.name, 'run_code')
 })
 
-test('direct: khong tu y sinh shell tu cau tra loi khi tool khong co', () => {
-  const result = routeDecision(answers({ answer: 'shell' }), view({ toolNames: ['read', 'grep'] }), summary())
-  assert.equal(result.kind, 'direct')
-  assert.equal(result.toolCall.name, 'read')
+test('direct: choice khong co trong toolNames thi khong phuc vu', () => {
+  const result = routeDecision(answers({ choice: 'shell' }), view({ toolNames: ['read', 'grep'] }), summary())
+  assert.equal(result.kind, 'clarify')
+  assert.equal(result.toolCall, null)
 })
 
 test('dau vao rac: khong nem, kind hop le, direct luon co toolCall', () => {
@@ -268,15 +284,14 @@ test('getter nem khong lam routeDecision nem', () => {
   assert.doesNotThrow(() => {
     result = routeDecision(badAnswers, badView, badSummary)
   })
-  assert.equal(result.kind, 'direct')
-  assert.ok(result.toolCall)
-  assert.equal(result.toolCall.name, 'read')
-  assert.deepEqual(result.toolCall.arguments, {})
+  assert.equal(result.kind, 'clarify')
+  assert.equal(result.toolCall, null)
 })
 
-test('chap nhan wrapper { answers: [...] } va map id -> entry', () => {
+test('chap nhan wrapper { answers: [...] }, khong chap nhan map id', () => {
   assert.equal(routeDecision({ answers: answers(), usage: null }, view(), summary()).kind, 'direct')
-  assert.equal(routeDecision({ op: { text: 't', answer: 'read' } }, view(), summary()).kind, 'direct')
+  // answers["0"] la vi tri duy nhat duoc doc; map theo id khong phai hop dong.
+  assert.equal(routeDecision({ op: { text: 't', choice: 'read' } }, view(), summary()).kind, 'clarify')
 })
 
 test('khong thay doi dau vao', () => {
