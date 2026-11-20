@@ -125,7 +125,14 @@ gh api -X PUT repos/AivoraLab/aivora-harness/pulls/<n>/merge \
 
 **Bundle được symlink vào profile**, nên file nguồn có thể bị khoá trong tích tắc khi ghi. Gặp `EIO`/`Win32 1175` thì thử lại một lần.
 
-**Không có mạng tới TypeSafe và không có API key.** Mọi đường mạng chỉ được test bằng `fetchImpl` giả.
+**L0 (TypeSafe) gọi được — dòng cũ ghi "không có mạng" đã sai.** Kiểm ngày
+2026-11-20: `api.typesafe.ai` phân giải và trả lời; `POST /v1/systemone` không
+khoá trả `403 Must supply an API key`, có khoá trả `200`. Khoá nằm ở user env
+`TYPESAFE_API_KEY` (không nằm trong `.dsh/.credentials.yaml`).
+
+Vì vậy: test **vẫn** phải dùng `fetchImpl` giả (không phụ thuộc mạng, không
+phụ thuộc khoá, chạy được trên CI), nhưng có thể kiểm chứng hợp đồng wire
+**bằng tay** với L0 thật. Đừng thêm test tự gọi mạng: CI không có khoá.
 
 **Không spawn được tiến trình con từ Node.** `execFileSync('git')` trả `EPERM`, nên guard `load` dùng `import()` thay `node --check`, và không có script Node nào **trông cậy được** vào việc gọi `gh`/`git` — phải gọi ở shell. Guard `hygiene` có gọi `git` nhưng bắt buộc phải có nhánh dự phòng cho trường hợp đó.
 
