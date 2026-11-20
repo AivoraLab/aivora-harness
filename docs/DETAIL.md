@@ -70,6 +70,12 @@ if (result.degraded) {
 Gửi `criteria` dạng **mảng chuỗi** cho `choice` sẽ bị L0 trả `422`
 (`Input should be a valid dictionary`) — đây là lỗi đã gặp, xem issue #24.
 
+`score` chỉ nhận **1..10** mức. `wire-shape.js` **âm thầm** thay thang đo mặc
+định `['no','unclear','yes']` nếu bên gọi đưa vào một danh sách ngoài khoảng đó:
+đẩy nguyên danh sách lên L0 sẽ bị `422 too_long`, và hỏng hẳn còn tệ hơn hỏng
+ngầm. Hệ quả cần biết: một thang **11 mức trở lên** của bạn sẽ trở thành thang
+3 mức — giá trị `score` trả về khi đó đọc theo 3 mức, không theo thang gốc.
+
 Trong bundle, `compile.js` giữ dạng nội bộ `{ id, text, criteria: string[] }` cho
 `route.js`. `src/jev/wire-shape.js` là lớp duy nhất đổi sang dạng wire trước khi
 gửi, và `validate.js` đọc được cả hai dạng.
