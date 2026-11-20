@@ -430,13 +430,25 @@ function textOfContent(content) {
  * Dung view tu options cua mot lan goi llm/stream.
  *
  * Chiu duoc options xau (undefined, null, mang rong, messages khong phai mang)
- * va khong bao gio nem. Khong doc dong ho, khong doc mang.
+ * va khong bao gio nem. Khong doc dong ho, khong doc mang. `intentSummary` chi
+ * duoc them khi caller truyen flags.includeIntentSummary === true; production
+ * `step()` dung mac dinh, nen khong dua yeu cau user sang L0.
  */
-export function buildView(options) {
+export function buildView(options, flags = {}) {
   const source = asRecord(options) ?? {}
   const messages = Array.isArray(source.messages) ? source.messages : []
   const names = collectToolNames(source.tools)
   const toolNames = [...new Set(names)].sort()
+  let includeIntentSummary = false
+  try {
+    includeIntentSummary = asRecord(flags)?.includeIntentSummary === true
+  } catch {
+    includeIntentSummary = false
+  }
+  const intentSummary =
+    includeIntentSummary && typeof source.intentSummary === 'string'
+      ? source.intentSummary.replace(/\s+/g, ' ').trim().slice(0, 240)
+      : ''
 
   return {
     sessionId: stringOrNull(source.sessionId),
@@ -448,6 +460,7 @@ export function buildView(options) {
     lastRole: lastRoleOf(messages),
     messageCount: messages.length,
     hasUserText: hasUserText(messages),
+    ...(intentSummary ? { intentSummary } : {}),
     // Du lieu cho ba cong cua issue #25.
     toolCallHistory: toolCallHistory(messages),
     consecutiveErrors: consecutiveErrorCounts(messages),

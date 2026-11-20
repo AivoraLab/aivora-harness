@@ -34,11 +34,11 @@ export const WIRE_TYPES = Object.freeze(['choice', 'score', 'noul', 'box'])
  * `instructions` de biet viec can lam, va criteria de biet lua chon.
  */
 export const TOOL_DESCRIPTIONS = Object.freeze({
-  read: 'Read a file from disk by its path.',
-  grep: 'Search the contents of files for a pattern.',
-  glob: 'Find files whose path matches a glob pattern.',
-  web_search: 'Search the web for pages or current information.',
-  web_fetch: 'Fetch the content of one specific URL.',
+  read: 'Read text or structured content from a known, specific file path. Required argument: file_path; offset and limit are optional. Use when the target path is already known; do not use it to discover filenames or search across many files.',
+  grep: 'Search the contents of files for a text or regular-expression pattern, returning matching lines and locations. Required argument: pattern; path and include are optional. Use for questions about text inside files, not to find file paths by name.',
+  glob: 'Find file paths by a glob pattern, such as locating files by name, directory, or extension. Required argument: pattern; path is optional. Use to discover paths, not to search file contents.',
+  web_search: 'Discover web pages or current information by sending one or more queries. Required argument: queries, an array of search strings. It returns candidate results and URLs, not the full contents of a specific page.',
+  web_fetch: 'Retrieve the contents from a specific known URL using HTTP(S). Required argument: url. Use when the user supplies a URL or a prior search result provides one; it does not discover pages or current facts by itself.',
   // Lua chon abstain (compile.js). Mo ta phai CHAT: ban dau viet "choose this
   // when no tool should run", va L0 chon no 14/28 lan (issue #25) — bien no
   // thanh cho tron khi khong chac, ke ca khi mot tool ro rang ap dung.

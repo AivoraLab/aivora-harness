@@ -51,8 +51,7 @@ Tại thời điểm viết mẫu này:
 Điều kiện (issue #25), phải đủ **tất cả**:
 
 - [ ] Shadow ≥ 24h **sạch**: `serve = 0`, có `would-serve` thật (không `degraded`).
-- [ ] Bộ benchmark có đáp án đạt ngưỡng độ chính xác do người chốt (đề xuất ≥ 85%)
-      và **0 lần chọn tool bị cấm**.
+- [ ] Benchmark redesign passes on the **full** fixed corpus: `servedExactAccuracy ≥ 95%`, `eligibleServed ≥ 10`, and **0 forbidden selections**. This 95% bar is this project's requirement, not an AGH threshold; it is not inferred from shadow.
 - [ ] Vẫn giữ `maxInterventions = 3` và kill switch (`enabledSessions: []` là tắt
       ngay, không cần gỡ plugin).
 

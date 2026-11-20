@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 import { compileQuestions } from '../../src/cerebellum/compile.js'
 import { buildView } from '../../src/cerebellum/view.js'
 import { toolSummary } from '../../src/cerebellum/profiles.js'
-import { toWireQuestions, toWireQuestionsMaybe, toWireQuestion, WIRE_TYPES } from '../../src/jev/wire-shape.js'
+import { toWireQuestions, toWireQuestionsMaybe, toWireQuestion, WIRE_TYPES, TOOL_DESCRIPTIONS } from '../../src/jev/wire-shape.js'
 
 function questionsFor(messages, tools) {
   const view = buildView({ messages, tools, sessionId: 's-wire' })
@@ -25,6 +25,24 @@ function questionsFor(messages, tools) {
 }
 
 const READ_TOOLS = ['read', 'grep', 'glob']
+
+test('tool descriptions separate known-file, content-search, path-search, web-discovery, and known-URL retrieval', () => {
+  assert.match(TOOL_DESCRIPTIONS.read, /known.*file.*path/i)
+  assert.match(TOOL_DESCRIPTIONS.read, /not.*discover/i)
+  assert.match(TOOL_DESCRIPTIONS.grep, /contents/i)
+  assert.match(TOOL_DESCRIPTIONS.grep, /not.*file paths/i)
+  assert.match(TOOL_DESCRIPTIONS.glob, /file paths/i)
+  assert.match(TOOL_DESCRIPTIONS.glob, /not.*contents/i)
+  assert.match(TOOL_DESCRIPTIONS.web_search, /discover/i)
+  assert.match(TOOL_DESCRIPTIONS.web_search, /candidate results/i)
+  assert.match(TOOL_DESCRIPTIONS.web_fetch, /specific known URL/i)
+  assert.match(TOOL_DESCRIPTIONS.web_fetch, /does not discover/i)
+  assert.match(TOOL_DESCRIPTIONS.read, /file_path/i)
+  assert.match(TOOL_DESCRIPTIONS.grep, /pattern/i)
+  assert.match(TOOL_DESCRIPTIONS.glob, /pattern/i)
+  assert.match(TOOL_DESCRIPTIONS.web_search, /queries/i)
+  assert.match(TOOL_DESCRIPTIONS.web_fetch, /\burl\b/i)
+})
 
 const oneUserMessage = [
   { role: 'user', content: [{ type: 'text', text: 'doc file package.json' }] },

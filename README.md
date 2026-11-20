@@ -6,7 +6,7 @@ Bundle cho DeepSeek Harness, cung cấp dịch vụ quyết định **có kiểu
 
 **Đợt 3 — L1.** Bundle mount **hai** row: service `aivoraJev` (L0) và cerebellum (L1, chặn `llm/stream`).
 
-Cerebellum hiện chạy **shadow**: nó dựng view, hỏi L0, chọn route và ghi quyết định — nhưng **không** phát stream tổng hợp. Chỉ khi `mode: enforce` nó mới thực sự phục vụ lượt đó, và điều đó chỉ nên bật sau khi shadow chạy đủ 24h.
+Cerebellum hiện chạy **shadow**: nó dựng view, hỏi L0, chọn route và ghi quyết định — nhưng **không** phát stream tổng hợp. `enforce` vẫn tắt; chỉ được cân nhắc khi **đồng thời** đạt benchmark toàn bộ (độ đúng target đã phục vụ ≥95%, ít nhất 10 bước phục vụ, 0 lựa chọn bị cấm), shadow 24h sạch, `maxInterventions = 3` và kill switch giữ được. Cổng 95% là bar của dự án này, không phải số của AGH. Shadow chỉ đo tần suất/rò rỉ, không chứng minh L0 đúng.
 
 Chưa có:
 
@@ -47,7 +47,7 @@ Mặc định trong `cordis.patch.yml`:
 | Trường | Mặc định | Ý nghĩa |
 |---|---|---|
 | `enabled` | `true` | Bật/tắt plugin. `false` ⇒ **không** cung cấp service `aivoraJev` |
-| `mode` | `shadow` | `off` \| `shadow` \| `enforce`. `off` ⇒ không gọi mạng. Ở giai đoạn hiện tại `shadow` và `enforce` **hành xử giống nhau** vì chưa có gì thực thi quyết định; khác biệt chỉ xuất hiện khi cerebellum (L1) được thêm vào |
+| `mode` | `shadow` | `off / shadow / enforce`. `off` ⇒ L0 không gọi mạng. Ở row L0 `aivora-jev`, `shadow` và `enforce` giống nhau: service chỉ trả quyết định typed. Cerebellum L1 có mode riêng ở phần dưới; mặc định là `shadow` và không phát stream tổng hợp. |
 | `endpoint` | `https://api.typesafe.ai/v1` | Base URL của System One |
 | `model` | `jev-latest` | Model id |
 | `apiKeyEnv` | `TYPESAFE_API_KEY` | Tên biến môi trường chứa khoá |

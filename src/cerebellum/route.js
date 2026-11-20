@@ -185,10 +185,10 @@ export const REASONS = {
 /**
  * Ma mo dau cho mot loi NOI BO bat duoc trong `routeDecision`.
  *
- * Vi sao can: `catch` tung nuot loi that. Mot lan `hashCallKey` goi `callKeyOf`
- * ma thieu import — `ReferenceError` bi bien thanh mot `clarify` hop le, nen MOI
- * buoc bi chan im lang trong khi toan bo test van xanh. Chi chay voi L0 that
- * moi lo ra.
+ * Vi sao can: mot loi noi bo trong `routeDecision` khong duoc bi nhan nham la
+ * mot lan `clarify` binh thuong. Neu chi co reason `clarify`, log va bien ban
+ * khong phan biet duoc model can hoi them thong tin voi code route dang hong.
+ * Cac test o `test/cerebellum/route-catch.test.js` bao dam loi nay hien ra.
  *
  * Khong doi hanh vi: van tra `clarify` (mot middleware nem se giet ca turn, va
  * agent loop khong retry). Chi doi REASON, de loi hien ra trong log va trong

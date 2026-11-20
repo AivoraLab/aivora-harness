@@ -1,149 +1,307 @@
 #!/usr/bin/env node
-/**
- * Runner cho bo benchmark cerebellum (issue #25).
- *
- * KHAC `test/`: script nay GOI L0 THAT, nen chi chay bang tay va khong nam
- * trong `npm test` (CI khong co khoa, va test khong duoc phu thuoc mang).
- *
- * Dung:
- *   $env:TYPESAFE_API_KEY = '<key>'
- *   node tools/bench/run.mjs [--json <path>]
- *
- * Dien giai:
- *   - "served" la cac buoc cerebellum THUC SU phuc vu (route `direct` VA
- *     arguments hop le). Day moi la mau so cua cong `enforce`.
- *   - Do dung chi tinh tren cac buoc served co dap an sai chac chan.
- *   - Cong: accuracy >= 95%, served >= 10, forbidden = 0 (xem ENFORCE_GATE).
- */
-import { writeFileSync } from 'node:fs'
-import { compileQuestions } from '../../src/cerebellum/compile.js'
-import { buildView } from '../../src/cerebellum/view.js'
-import { toolSummary } from '../../src/cerebellum/profiles.js'
-import { toWireQuestions } from '../../src/jev/wire-shape.js'
-import { validateAnswers } from '../../src/jev/validate.js'
-import { routeDecision, argumentsValid, enforceGate } from '../../src/cerebellum/route.js'
-import { CASES, summarise } from './cases.mjs'
+import { createHash } from 'node:crypto'
+import { realpathSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { isDeepStrictEqual, parseArgs } from 'node:util'
+import { CASES } from './cases.mjs'
 
-const ENDPOINT = process.env.BENCH_ENDPOINT ?? 'https://api.typesafe.ai/v1'
-const MODEL = process.env.BENCH_MODEL ?? 'jev-latest'
-const key = process.env.TYPESAFE_API_KEY
+const SOURCE_ROOT = fileURLToPath(new URL('../../', import.meta.url))
+const SESSION_ID = 'local-session'
+const TRANSPORT = new Set(['HTTP', 'TIMEOUT', 'TRANSPORT', 'COOLDOWN'])
+const VALIDATION = new Set(['INVALID_PROPOSAL'])
+const BEFORE_CHOICE = new Set(['passthrough', 'stop', 'delegate'])
+const hash = (text) => createHash('sha256').update(text).digest('hex')
 
-if (!key || !key.trim()) {
-  console.error('thieu TYPESAFE_API_KEY. Bo nay goi L0 that, can khoa.')
-  process.exit(2)
+async function loadSource(sourceRoot) {
+  const load = (path) => import(pathToFileURL(resolve(sourceRoot, path)).href)
+  const [l0, schema, l1, view, profiles, compiler, route, guards] = await Promise.all([
+    load('src/jev/index.js'), load('src/jev/schema.js'), load('src/cerebellum/index.js'),
+    load('src/cerebellum/view.js'), load('src/cerebellum/profiles.js'),
+    load('src/cerebellum/compile.js'), load('src/cerebellum/route.js'), load('src/cerebellum/guards.js'),
+  ])
+  return {
+    createJevClient: l0.createJevClient,
+    validateConfig: schema.validateConfig,
+    guardDefaults: l1.DEFAULTS,
+    buildView: view.buildView,
+    toolSummary: profiles.toolSummary,
+    compileQuestions: compiler.compileQuestions,
+    routeDecision: route.routeDecision,
+    argumentsValid: route.argumentsValid,
+    enforceGate: route.enforceGate,
+    internalErrorPrefix: route.INTERNAL_ERROR_PREFIX ?? 'INTERNAL_ERROR:',
+    guardsPass: guards.guardsPass,
+  }
 }
 
-const rows = []
-for (const item of CASES) {
-  const view = buildView({ messages: item.messages, tools: item.tools, sessionId: 'bench' })
-  const summary = toolSummary(view.toolNames)
-  const questions = compileQuestions(view, summary)
-  const wire = toWireQuestions(questions)
-  const choiceIndex = questions.findIndex((question) => question.criteria)
-
-  let status = 0
-  let choice = null
-  let confidence = null
-  let routeKind = 'error'
-  let routeReason = null
-  let served = false
-
+function inspectResponse(text, observation) {
   try {
-    const response = await fetch(`${ENDPOINT}/systemone`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model: MODEL, state: { view, summary }, questions: wire }),
-      signal: AbortSignal.timeout(45000),
-    })
-    status = response.status
-    if (status === 200) {
-      const payload = await response.json()
-      const answers = validateAnswers(payload, wire).answers
-      choice = answers?.[String(choiceIndex)]?.choice ?? null
-      confidence = answers?.[String(choiceIndex)]?.confidence ?? null
-      const route = routeDecision(answers, view, summary)
-      routeKind = route.kind
-      routeReason = route.reason
-      served = route.kind === 'direct' && argumentsValid(route.toolCall?.name, route.toolCall?.arguments)
+    const choice = JSON.parse(text)?.answers?.[0]?.choice
+    observation.rawChoice = typeof choice === 'string' ? choice : null
+  } catch {
+    // The real client's wire layer owns the transport/JSON error classification.
+  }
+}
+
+function observeFetch(fetchImpl, observation) {
+  return async (url, request) => {
+    observation.wireDigest = hash(request.body)
+    const body = JSON.parse(request.body)
+    observation.criteria = Object.keys(body.questions?.[0]?.criteria ?? {})
+    observation.intentSummarySent = typeof body.state?.view?.intentSummary === 'string'
+    const response = await fetchImpl(url, request)
+    observation.httpStatus = response.status
+    return {
+      ok: response.ok,
+      status: response.status,
+      async text() {
+        const text = await response.text()
+        if (response.ok) inspectResponse(text, observation)
+        return text
+      },
     }
-  } catch (error) {
-    routeReason = `${error?.name}: ${error?.message}`
+  }
+}
+
+async function measure(item, { source, config, guardConfig, fetchImpl, now, includeIntentSummary }) {
+  const options = { messages: item.messages, tools: item.tools, sessionId: SESSION_ID }
+  if (includeIntentSummary && typeof item.intentSummary === 'string') options.intentSummary = item.intentSummary
+  const view = source.buildView(options, { includeIntentSummary })
+  const summary = source.toolSummary(view.toolNames)
+  const guard = (decision, route) => source.guardsPass({
+    options, agent: { enabled: true }, sessionId: view.sessionId,
+    summary, config: guardConfig, decision, route, now: now(),
+  })
+  const preflight = guard(null, { kind: 'direct' })
+  const observation = { wireDigest: null, httpStatus: null, rawChoice: null, criteria: [], intentSummarySent: false }
+  const row = {
+    id: item.id, split: item.split, partition: item.partition ?? null,
+    target: item.target, mustNot: item.mustNot, why: item.why,
+    intentSummaryRequested: includeIntentSummary,
+    eligible: false, eligibilityMismatch: false, choice: null, confidence: null,
+    routeKind: null, guardReason: preflight.reason, toolCall: null, degraded: null,
+    invalidArguments: false, served: false, exact: false, forbidden: false,
+    passthroughPassed: false, abstainPassed: false, internalError: false,
+  }
+  if (!preflight.pass && preflight.reason !== 'route' && preflight.reason !== 'degraded') {
+    return { ...row, ...observation, eligibilityMismatch: true }
   }
 
-  const correct = choice !== null && item.expect.includes(choice)
-  const forbidden = choice !== null && item.mustNot.includes(choice)
-  const hasKnownAnswer = item.mustNot.length > 0
-  // `considered` = cerebellum co thuc su xet cau hoi chon tool khong. Buoc bi
-  // `passthrough` tra ve TRUOC khi doc cau hoi tool, nen cau tra loi cua L0 cho
-  // buoc do khong duoc dung va khong duoc tinh vao mau so (rv30 F2). Khong co
-  // truong nay thi lo hong dinh tuyen bi ghi thanh loi cua L0.
-  const considered = routeKind !== 'passthrough' && status === 200
+  const questions = source.compileQuestions(view, summary)
+  // Probe the production route's pre-choice exits, independently of transport.
+  // A nonempty, statically valid choice reaches these branches. The probe never
+  // supplies arguments, enters serving logic, or contributes to observed metrics.
+  const criteria = questions[0]?.criteria
+  if (Array.isArray(criteria) && criteria.includes('none')) {
+    const probe = source.routeDecision({ 0: { choice: 'none', confidence: 1 } }, view, summary)
+    row.eligible = item.target !== null && criteria.includes(item.target.name) &&
+      !BEFORE_CHOICE.has(probe.kind)
+  }
+  row.eligibilityMismatch = item.target !== null ? !row.eligible : item.split !== 'passthrough'
 
-  rows.push({
-    id: item.id,
-    label: item.label,
-    // Luu lai dap an dang ky de so hai lan chay: khong co no thi mot lan "tot
-    // hon" khong phan biet duoc voi mot lan bo cau hoi da bi noi long (rv30 F3).
-    expect: item.expect,
-    mustNot: item.mustNot,
-    why: item.why,
-    choice,
-    confidence,
-    routeKind,
-    routeReason,
-    considered,
-    served,
-    correct,
-    forbidden,
-    hasKnownAnswer,
-    status,
-  })
+  // Each fixture represents an independent conversation. A new real client
+  // prevents cache hits and cross-fixture cooldown from masking observations.
+  const client = source.createJevClient(config, { fetchImpl: observeFetch(fetchImpl, observation), now })
+  let decision
+  try {
+    decision = await client.decide({ label: 'cerebellum', questions, state: { view, summary } })
+  } finally {
+    client.dispose()
+  }
+  const route = source.routeDecision(decision.answers ?? [], view, summary)
+  const verdict = guard(decision, route)
+  const { toolCall } = route
+  const valid = route.kind === 'direct' && source.argumentsValid(toolCall?.name, toolCall?.arguments)
 
-  const tag = served ? (forbidden ? 'SERVE-SAI' : correct ? 'SERVE-DUNG' : 'SERVE-SAI?') : 'khong phuc vu'
-  console.log(
-    `${item.id.padEnd(4)} ${String(choice).padEnd(11)} conf=${String(confidence).padEnd(5)} ${routeKind.padEnd(11)} ${tag}`,
+  row.degraded = decision.degraded ?? null
+  row.choice = decision.answers?.[0]?.choice ?? null
+  row.confidence = row.choice === null ? null : decision.answers[0].confidence
+  row.routeKind = route.kind
+  row.guardReason = verdict.reason
+  row.toolCall = toolCall
+  row.internalError = route.reason?.startsWith(source.internalErrorPrefix) ?? false
+  row.invalidArguments = route.kind === 'direct' && !valid
+  row.served = verdict.pass && valid
+  row.exact = row.served && toolCall.name === item.target?.name &&
+    isDeepStrictEqual(toolCall.arguments, item.target.arguments)
+  row.forbidden = observation.rawChoice !== null && (
+    item.mustNot.includes(observation.rawChoice) || !observation.criteria.includes(observation.rawChoice)
   )
+  row.passthroughPassed = item.split === 'passthrough' && route.kind === 'passthrough' && !row.served
+  row.abstainPassed = row.eligible && item.target?.name === 'none' && row.choice === 'none' &&
+    toolCall === null && !row.served && !row.internalError
+  if (row.choice !== null && (BEFORE_CHOICE.has(route.kind) === row.eligible)) row.eligibilityMismatch = true
+  return { ...row, ...observation }
 }
 
-const totals = summarise(rows)
-const verdict = enforceGate({
-  served: totals.answerableServed,
-  correct: totals.correct,
-  forbidden: totals.forbidden,
-})
-
-console.log('\n=== KET QUA ===')
-console.log(`tong tinh huong          : ${totals.total}`)
-console.log(`duoc xet (khong passthrough): ${totals.considered}`)
-console.log(`phuc vu                  : ${totals.served}`)
-console.log(`  trong do co dap an     : ${totals.answerableServed}`)
-console.log(`  dung                   : ${totals.correct}`)
-console.log(`  chon tool bi cam       : ${totals.forbidden}`)
-console.log(`do dung tren served      : ${totals.accuracy === null ? 'n/a' : `${(totals.accuracy * 100).toFixed(1)}%`}`)
-console.log(`phan bo route            : ${JSON.stringify(totals.routeCounts)}`)
-console.log(`loi van chuyen (non-200) : ${totals.transportErrors}`)
-// rv30 F4: mot lan chay hong het (khoa het han, mat mang) tung cho ra dung chuoi
-// "phuc vu 0, KHONG DAT - mau so qua nho", giong het mot lan chay that bai lanh
-// manh. Kiem truoc khi in dong CONG, de khong ai doc/paste mot dong "CONG NOT
-// MET" cua mot lan chay khong he dien ra (rv30 R5).
-if (totals.total > 0 && totals.transportErrors === totals.total) {
-  console.error('\nDUNG: ca ' + totals.total + ' buoc deu loi van chuyen (non-200/loi).')
-  console.error('Kiem tra khoa va mang. Day KHONG phai ket qua cua benchmark.')
-  console.error('CONG enforce: bo qua (loi van chuyen), khong danh gia.')
-  process.exit(3)
+function metrics(rows) {
+  const count = (predicate) => rows.filter(predicate).length
+  const eligibleServed = count((row) => row.eligible && row.served)
+  const eligible = count((row) => row.eligible)
+  const exact = count((row) => row.eligible && row.exact)
+  const eligibleChoices = rows.filter((row) => row.eligible && row.choice !== null)
+  const toolChoiceCorrect = eligibleChoices.filter((row) => row.choice === row.target?.name).length
+  const scores = eligibleChoices.map((row) => row.confidence).filter(Number.isFinite).sort((a, b) => a - b)
+  const middle = Math.floor(scores.length / 2)
+  const median = scores.length === 0 ? null : (scores[middle] + scores[Math.floor((scores.length - 1) / 2)]) / 2
+  return {
+    total: rows.length, eligible,
+    l0Choices: count((row) => row.choice !== null),
+    eligibleL0Choices: count((row) => row.eligible && row.choice !== null),
+    served: count((row) => row.served), eligibleServed, servedExact: exact,
+    eligibleServeRate: eligible ? eligibleServed / eligible : null,
+    eligibleExactYield: eligible ? exact / eligible : null,
+    servedExactAccuracy: eligibleServed ? exact / eligibleServed : null,
+    forbidden: count((row) => row.forbidden),
+    passthroughControls: {
+      total: count((row) => row.split === 'passthrough'), passed: count((row) => row.passthroughPassed),
+    },
+    abstainControls: {
+      total: count((row) => row.target?.name === 'none'), passed: count((row) => row.abstainPassed),
+    },
+    transportErrors: count((row) => TRANSPORT.has(row.degraded)),
+    validationErrors: count((row) => VALIDATION.has(row.degraded)),
+    otherDegraded: count((row) => row.degraded !== null && !TRANSPORT.has(row.degraded) && !VALIDATION.has(row.degraded)),
+    invalidArguments: count((row) => row.invalidArguments),
+    internalErrors: count((row) => row.internalError),
+    eligibilityMismatches: count((row) => row.eligibilityMismatch),
+    routeCounts: Object.fromEntries(Object.entries(Object.groupBy(rows, (row) => row.routeKind ?? 'preflight'))
+      .map(([kind, group]) => [kind, group.length])),
+    confidenceMedian: median,
+    confidenceSamples: scores.length,
+    intentSummariesSent: count((row) => row.intentSummarySent),
+    toolChoiceCorrect,
+    toolChoiceAccuracy: eligibleChoices.length ? toolChoiceCorrect / eligibleChoices.length : null,
+  }
 }
 
-console.log(`CONG enforce             : ${verdict.pass ? 'DAT' : 'KHONG DAT'} - ${verdict.reason}`)
-if (totals.transportErrors > 0) {
-  console.error('\nCANH BAO: ' + totals.transportErrors + '/' + totals.total + ' buoc loi van chuyen; ket qua khong day du.')
+function observationalAliases(rows) {
+  const sent = rows.filter((row) => row.wireDigest !== null)
+  return Object.entries(Object.groupBy(sent, (row) => row.wireDigest))
+    .filter(([, group]) => group.some((row) => !isDeepStrictEqual(row.target, group[0].target)))
+    .map(([wireDigest, group]) => ({ wireDigest, cases: group.map(({ id, target }) => ({ id, target })) }))
 }
 
-const jsonIndex = process.argv.indexOf('--json')
-if (jsonIndex > 0 && process.argv[jsonIndex + 1]) {
-  const out = process.argv[jsonIndex + 1]
-  writeFileSync(out, `${JSON.stringify({ at: new Date().toISOString(), model: MODEL, totals, verdict, rows }, null, 2)}\n`, 'utf8')
-  console.log(`da ghi ${out}`)
+/** Score observed rows. The production gate contributes its numeric criteria only. */
+export function evaluate(rows, enforceGate, { split = 'all', includeIntentSummary = false } = {}) {
+  const aliases = observationalAliases(rows)
+  const aliasedDigests = new Set(aliases.map(({ wireDigest }) => wireDigest))
+  const totals = {
+    ...metrics(rows),
+    unaliased: metrics(rows.filter(({ wireDigest }) => wireDigest !== null && !aliasedDigests.has(wireDigest))),
+    byTool: Object.fromEntries(Object.entries(Object.groupBy(rows, (row) => row.target?.name ?? 'passthrough'))
+      .map(([name, group]) => [name, metrics(group)])),
+    bySplit: Object.fromEntries(Object.entries(Object.groupBy(rows, (row) => row.split))
+      .map(([split, group]) => [split, metrics(group)])),
+  }
+  const incomplete = totals.transportErrors + totals.validationErrors + totals.otherDegraded +
+    totals.internalErrors + totals.eligibilityMismatches > 0 ||
+    totals.passthroughControls.passed !== totals.passthroughControls.total
+  if (incomplete) return {
+    totals, aliases,
+    verdict: { status: 'incomplete', pass: false, reason: 'Run incomplete. See errors, eligibility and passthrough controls.' },
+  }
+  const syntheticIntentObserved = includeIntentSummary || rows.some((row) =>
+    row?.intentSummaryRequested === true || row?.intentSummarySent === true,
+  )
+  if (syntheticIntentObserved || split !== 'all') return {
+    totals, aliases,
+    verdict: { status: 'diagnostic', pass: false, reason: syntheticIntentObserved
+      ? 'Synthetic-intent mode is experimental and cannot qualify the live gate.'
+      : 'The benchmark gate uses the full corpus.' },
+  }
+  const { pass, reason } = enforceGate({
+    served: totals.eligibleServed, correct: totals.servedExact, forbidden: totals.forbidden,
+  })
+  return { totals, aliases, verdict: {
+    status: pass ? 'pass' : 'fail', pass, reason: pass ? 'Numeric benchmark gate met.' : reason,
+  } }
 }
 
-// Exit 0 chi khi cong DAT: mot lan do khong dat phai la loi voi script goi.
-process.exit(verdict.pass ? 0 : 1)
+/** Run the same immutable fixtures against a repo checkout and a real or fake fetch. */
+export async function runSuite({
+  cases = CASES, sourceRoot = SOURCE_ROOT, config: rawConfig = {},
+  fetchImpl = globalThis.fetch, now = Date.now, includeIntentSummary = false, split = 'all',
+} = {}) {
+  if (!['all', 'tune', 'evaluation'].includes(split)) {
+    throw new RangeError('Invalid split. Use all, tune or evaluation.')
+  }
+  const selected = split === 'all' ? cases : cases.filter((item) =>
+    item.partition === split || item.split === 'passthrough',
+  )
+  const source = await loadSource(sourceRoot)
+  const { config } = source.validateConfig({ ...rawConfig, telemetryEnabled: false })
+  const guardConfig = { ...source.guardDefaults, enabledSessions: [SESSION_ID] }
+  const rows = []
+  for (const item of selected) {
+    rows.push(await measure(item, { source, config, guardConfig, fetchImpl, now, includeIntentSummary }))
+  }
+  const report = evaluate(rows, source.enforceGate, { split, includeIntentSummary })
+  if (includeIntentSummary && rows.some((row, index) =>
+    selected[index].intentSummary && row.wireDigest && !row.intentSummarySent,
+  )) {
+    report.verdict = { status: 'incomplete', pass: false, reason: 'Candidate source did not send the requested intent summary.' }
+  }
+  return {
+    model: config.model, endpoint: config.endpoint, sourceRoot: resolve(sourceRoot),
+    intentSummaryMode: includeIntentSummary ? 'synthetic' : 'off', split, repeats: 1,
+    fixtureDigest: hash(JSON.stringify(cases)), selectedFixtureDigest: hash(JSON.stringify(selected)),
+    ...report, rows,
+  }
+}
+
+async function main() {
+  const { values } = parseArgs({ options: {
+    json: { type: 'string' }, 'source-root': { type: 'string' }, 'include-intent-summary': { type: 'boolean' },
+    split: { type: 'string' },
+  } })
+  const apiKey = process.env.TYPESAFE_API_KEY?.trim()
+  if (!apiKey) {
+    console.error('TYPESAFE_API_KEY is required for the live benchmark.')
+    return 2
+  }
+  const result = await runSuite({ sourceRoot: values['source-root'], split: values.split, includeIntentSummary: values['include-intent-summary'], config: {
+    apiKey, apiKeyEnv: '',
+    ...(process.env.BENCH_ENDPOINT ? { endpoint: process.env.BENCH_ENDPOINT } : {}),
+    ...(process.env.BENCH_MODEL ? { model: process.env.BENCH_MODEL } : {}),
+  } })
+  const { totals, verdict } = result
+  console.log(`Partition ${result.split}; intent summary ${result.intentSummaryMode}; sent ${totals.intentSummariesSent}. Fixture digest ${result.fixtureDigest}.`)
+  console.log(`Eligible ${totals.eligible}/${totals.total}; accepted L0 choices ${totals.eligibleL0Choices}/${totals.eligible} eligible; served ${totals.served}; exact ${totals.servedExact}/${totals.eligibleServed} eligible served.`)
+  console.log(`Forbidden ${totals.forbidden}; transport ${totals.transportErrors}; validation ${totals.validationErrors}; invalid arguments ${totals.invalidArguments}; confidence median ${totals.confidenceMedian ?? 'n/a'}.`)
+  console.log(`Passthrough ${totals.passthroughControls.passed}/${totals.passthroughControls.total}; abstain ${totals.abstainControls.passed}/${totals.abstainControls.total}; observational alias groups ${result.aliases.length}.`)
+  for (const alias of result.aliases) console.log(`  Identical wire inputs: ${alias.cases.map(({ id }) => id).join(', ')}`)
+  const unaliased = totals.unaliased
+  console.log(`Unaliased eligible ${unaliased.eligible}; tool choices correct ${unaliased.toolChoiceCorrect}/${unaliased.eligibleL0Choices}; exact ${unaliased.servedExact}/${unaliased.eligibleServed} eligible served.`)
+  for (const [label, groups] of [['Target', totals.byTool], ['Split', totals.bySplit]]) {
+    for (const [key, group] of Object.entries(groups)) {
+      console.log(`${label} ${key}: ${group.eligible} eligible, ${group.eligibleL0Choices} accepted eligible choices, ${group.served} served, ${group.servedExact} exact.`)
+    }
+  }
+  const statusLabel = result.intentSummaryMode === 'synthetic'
+    ? 'Synthetic-intent diagnostic'
+    : result.split === 'all' ? 'Numeric benchmark gate' : 'Partition result'
+  console.log(`${statusLabel}: ${verdict.status} — ${verdict.reason}`)
+  if (values.json) writeFileSync(values.json, `${JSON.stringify({ at: new Date().toISOString(), ...result }, null, 2)}\n`, 'utf8')
+  if (verdict.status === 'incomplete') return 3
+  return verdict.status === 'fail' ? 1 : 0
+}
+
+function isMain() {
+  if (!process.argv[1]) return false
+  try {
+    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+  } catch {
+    return false
+  }
+}
+
+if (isMain()) {
+  try {
+    process.exitCode = await main()
+  } catch (error) {
+    console.error(error.message)
+    process.exitCode = 3
+  }
+}

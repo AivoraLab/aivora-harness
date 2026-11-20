@@ -2,13 +2,13 @@
 
 ## Bundle này làm gì
 
-Cung cấp Cordis service `aivoraJev`: một client gọi model **System One** (TypeSafe) và trả về câu trả lời typed đã hiệu chuẩn.
+Cung cấp Cordis service `aivoraJev`: một client gọi model **System One** (TypeSafe) và trả về câu trả lời typed đã hiệu chuẩn. Bundle còn mount cerebellum L1 trên `llm/stream`.
 
-Mục đích dài hạn là để một bước agent được quyết định **không cần** một request hội thoại đầy đủ. Bundle hiện chỉ mới có phần client; phần dùng nó để điều phối bước chưa viết.
+L1 hiện chạy ở **shadow**: dựng view, gọi L0, đánh giá route và ghi quyết định; nó không phát stream tổng hợp. L2 (risk gate, memory, progress) và Panel UI chưa được viết.
 
 ## Phạm vi hiện tại — đọc kỹ
 
-Đây là **Đợt 1**. Bundle mount đúng **một row** (`aivora-jev`).
+Bundle mount **hai row**: `aivora-jev` (L0) và `aivora-cerebellum` (L1).
 
 | Thành phần | Trạng thái |
 |---|---|
@@ -16,13 +16,13 @@ Mục đích dài hạn là để một bước agent được quyết định *
 | Validate proposal | ✅ có |
 | Cache, semaphore, cooldown | ✅ có |
 | Telemetry JSONL | ✅ có |
-| Cerebellum L1 (`llm/stream`) | ❌ chưa viết |
+| Cerebellum L1 (`llm/stream`) | ✅ có, shadow mặc định; không phát stream tổng hợp |
 | Risk gate L2 (`tools/pre-execute`) | ❌ chưa viết |
 | File memory L2 | ❌ chưa viết |
 | Progress guard L2 | ❌ chưa viết |
 | Panel UI | ❌ chưa viết |
 
-Lý do L1 chưa viết: cần chứng minh bằng runtime rằng waterfall `llm/stream` chấp nhận stream `tool-call` tổng hợp. Nếu không, toàn bộ thiết kế L1 phải đổi hướng. Viết trước khi spike xong là đánh cược.
+Nền tảng L1 được kiểm chứng ở [kết quả P0 spike](P0-SPIKE-RESULT.md). `enforce` vẫn tắt cho toàn bộ session theo cấu hình mặc định; chỉ được cân nhắc sau khi benchmark mới và các điều kiện vận hành trong runbook đều đạt.
 
 ## Cách dùng
 
@@ -99,9 +99,9 @@ Nhờ vậy một lỗi gõ trong `cordis.patch.yml` không làm hỏng cả pro
 
 ## Giới hạn cần biết
 
-1. **Chưa test với dịch vụ thật.** Chưa có API key TypeSafe trong môi trường phát triển. Toàn bộ đường mạng được test bằng `fetchImpl` giả.
+1. Test tự động dùng `fetchImpl` giả, không phụ thuộc mạng hay API key. Đường live chỉ chạy qua `npm run bench`, yêu cầu `TYPESAFE_API_KEY`, dùng fixture tổng hợp và không thực thi tool được đề xuất.
 2. **Không có `payload` trong `GenerateOptions` của DSH** — nên không cắm được Jev làm `LlmAdapter`; phải gọi HTTP riêng (đây là lý do có `wire.js`).
-3. **`mode` mặc định là `shadow`** — chưa có gì thực thi, nên chưa có khác biệt hành vi giữa các mode ở Đợt 1.
+3. L1 mặc định ở **shadow** và `enabledSessions: []`, nên hiện không phục vụ session nào. `enforce` là mode riêng của L1 và chỉ được cân nhắc khi toàn bộ cổng benchmark mới và điều kiện shadow/kill-switch đạt.
 4. **Số byte UTF-8 ÷ 3** là cách ước lượng token, không dùng tokenizer thật. Ước lượng bảo thủ, đủ để chặn trước khi gửi.
 
 ## Ranh giới dữ liệu của view
@@ -125,11 +125,21 @@ Vì vậy `view` là dữ liệu **rời máy** tới TypeSafe, không phải lo
 Đây là ranh giới cần giữ khi thêm trường mới vào `view`: nếu trường đó chứa
 dữ liệu người dùng, nó sẽ đi tới TypeSafe chứ không chỉ nằm trong log.
 
+**Thử nghiệm intent không đổi mặc định này.** `buildView(options)` không đưa
+`intentSummary` vào view. Chỉ lời gọi tường minh
+`buildView(options, { includeIntentSummary: true })` mới giữ một bản tóm tắt được
+truyền sẵn, rút gọn tối đa 240 ký tự. L1 production gọi `buildView(options)`
+không có cờ này và không trích nội dung từ transcript. Benchmark dùng các intent
+được viết sẵn, hoàn toàn tổng hợp; không dùng message hay dữ liệu người dùng thật.
+Khi bật, field được gửi trong `state.view` **và** được nhắc lại trong câu hỏi
+chọn tool để đo tác động của context rõ ràng. Do đó không được bật cho traffic
+live nếu chưa có quyết định riêng về quyền riêng tư.
+
 ## Cấu trúc mã
 
 ```
 index.js                 entry, re-export L0
-cordis.patch.yml         mount một row aivora-jev
+cordis.patch.yml         mount hai row: aivora-jev (L0), aivora-cerebellum (L1)
 src/jev/
   index.js               apply(), createJevClient(), decide()
   schema.js              validateConfig (viết tay, không cần schemastery)

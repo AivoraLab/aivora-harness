@@ -205,10 +205,19 @@ export const ABSTAIN_OPTION = 'none'
  * route.js reads its answer as `answers["0"]`, because validate.js keys
  * answers by the array index, not by the question id.
  */
-function toolChoiceQuestion(criteria) {
+function toolChoiceQuestion(criteria, intentSummary) {
+  const intent = intentSummary ? ` Synthetic task intent: ${intentSummary}` : ''
   return {
     id: TOOL_CHOICE_ID,
-    text: `Which tool should run next? Choose exactly one of: ${criteria.join(', ')}.`,
+    text:
+      'Use the current task and available state to choose the single tool that best performs the next action. ' +
+      'Use read for a known file path; grep to search file contents; glob to find file paths; ' +
+      'web_search to discover pages or current information; web_fetch only to retrieve content ' +
+      'from a specific known URL. Return complete arguments using the required key in that tool’s description. ' +
+      'Copy paths, patterns, queries, and URLs only from the task or available context; never guess missing values. ' +
+      'Choose none only if the request is already fully answered ' +
+      'or no listed tool is relevant; uncertainty alone is not a reason to choose none.' +
+      intent,
     criteria: [...criteria, ABSTAIN_OPTION],
   }
 }
@@ -230,6 +239,7 @@ function normalise(view, summary) {
     lastRole: asText(read(v, 'lastRole')).toLowerCase(),
     messageCount: messageCountOf(v, s),
     hasUserText: asFlag(read(v, 'hasUserText')),
+    intentSummary: asText(read(v, 'intentSummary'), 240),
     classes,
     hasRunCode: asFlag(read(s, 'hasRunCode')) || classHas(classes, RUN_CODE_HINTS),
     hasPtc: asFlag(read(s, 'hasPtc')) || classHas(classes, PTC_HINTS),
@@ -296,5 +306,5 @@ export function compileQuestions(view, summary) {
   const criteria = toolChoiceCriteria(state.toolNames)
   if (criteria.length === 0) return questions.slice(0, MAX_QUESTIONS)
   // Tool-choice first: route.js reads answers["0"].
-  return [toolChoiceQuestion(criteria), ...questions].slice(0, MAX_QUESTIONS)
+  return [toolChoiceQuestion(criteria, state.intentSummary), ...questions].slice(0, MAX_QUESTIONS)
 }
