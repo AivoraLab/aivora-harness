@@ -748,7 +748,21 @@ export function routeDecision(answers, view, summary) {
  *
  * Cat 200 KY TU (khong phai byte) de log khong bi day boi mot thong diep khong
  * lo; 200 la du de doc ra loi that.
+ *
+ * Sentinel: khi khong doc duoc gi, tra ve mot chuoi ma mot message THAT khong
+ * the tao ra duoc, vi no chua so thu tu do CHINH module nay tang — va chuoi
+ * sentinel phai NGAN HON 200 de khong bi `slice` cat mat so do (ban dau toi de
+ * no dai hon, nen mot message chep lai nguyen van van trung). Ban dau toi dung
+ * '<khong doc duoc loi>', ma mot `new Error('<khong doc duoc loi>')` that cho
+ * ra reason y het (rv31 F6).
  */
+let unreadableSeq = 0
+
+function unreadableMarker() {
+  unreadableSeq += 1
+  return `[[unreadable#${unreadableSeq}]]`
+}
+
 function safeErrorMessage(error) {
   let detail = ''
   try {
@@ -756,7 +770,7 @@ function safeErrorMessage(error) {
     detail = String(raw)
   } catch {
     // Getter `message` nem, hoac `toString` nem: khong con cach doc nao khac.
-    detail = '<khong doc duoc loi>'
+    return unreadableMarker()
   }
   return detail.slice(0, 200)
 }

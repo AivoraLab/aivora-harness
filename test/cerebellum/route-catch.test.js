@@ -1,10 +1,16 @@
 /**
  * `routeDecision` khong duoc nuot loi noi bo (issue #25, follow-up).
  *
- * Chuyen da xay ra that: `hashCallKey` goi `callKeyOf` ma khong import. `catch`
- * trong `routeDecision` bien `ReferenceError` do thanh mot quyet dinh `clarify`
- * hop le — nen MOI buoc deu bi chan im lang, trong khi toan bo test van xanh.
- * Chi lo ra khi chay voi L0 that.
+ * Chuyen da xay ra that: `hashCallKey` goi `callKeyOf` ma khong import.
+ *
+ * Ghi CHINH XAC, vi ban dau toi da ke sai: bo import do lam **do 35 test**,
+ * khong phai "toan bo test van xanh" (do lai tren `main`). Loi do ON, chi la
+ * duong `direct` thong thuong khong co test nao cham toi `hashCallKey`, nen tren
+ * may that no hien ra thanh mot `clarify` khong ai phan biet duoc.
+ *
+ * Vi vay test o day phai lam DUNG hai viec: (a) chay qua duong `direct` co
+ * `toolCallHistory` de `hashCallKey` thuc su duoc goi, va (b) khang dinh reason
+ * cua loi noi bo KHONG trung voi `REASONS.clarify`.
  *
  * Rule khong phai "catch phai nem". Rule la: mot loi noi bo phai PHAN BIET DUOC
  * voi mot quyet dinh `clarify` binh thuong. Cach lam: tra `clarify` nhu cu (de
@@ -179,4 +185,55 @@ test('nem khong phai Error van doc duoc', () => {
     assert.match(route.reason, new RegExp(`^${INTERNAL_ERROR_PREFIX}`))
     assert.match(route.reason, expected)
   }
+})
+
+// rv31 F6: sentinel "khong doc duoc loi" phai KHONG THE trung voi mot message
+// that. Truoc day mot `new Error('<khong doc duoc loi>')` that tao ra reason y
+// het, nen khong phan biet duoc "loi khong doc duoc" voi "loi ten nhu the".
+function unreadableRoute() {
+  return routeDecision(
+    {
+      0: {
+        get choice() {
+          throw {
+            get message() {
+              throw new Error('latent')
+            },
+          }
+        },
+      },
+    },
+    view,
+    {},
+  )
+}
+
+test('sentinel cua "khong doc duoc loi" co so thu tu, khong lap lai (rv31 F6)', () => {
+  const first = unreadableRoute().reason
+  const second = unreadableRoute().reason
+  assert.notEqual(first, second, 'hai lan khong doc duoc khong duoc giong nhau')
+  assert.match(first, /^INTERNAL_ERROR: \[\[unreadable#\d+\]\]$/)
+  assert.match(second, /^INTERNAL_ERROR: \[\[unreadable#\d+\]\]$/)
+})
+
+// GIOI HAN DA BIET, ghi lai thay vi gia vo da dong:
+// Mot message THAT chep lai dung mot sentinel da thay thi VAN trung. Khong sua
+// duoc bang noi dung chuoi — phan biet tuyet doi phai mang tin hieu ngoai chuoi
+// (vd them `error: true` vao Route), tuc doi hop dong Route, ngoai pham vi PR
+// nay. Test khang dinh gioi han con do de khong ai doc code cho la da xong.
+test('GIOI HAN: message that chep sentinel van trung (rv31 F6 chua dong het)', () => {
+  const sentinel = unreadableRoute().reason
+  const text = sentinel.slice(INTERNAL_ERROR_PREFIX.length + 1)
+  const copycat = routeDecision(
+    {
+      0: {
+        get choice() {
+          throw new Error(text)
+        },
+      },
+    },
+    view,
+    {},
+  ).reason
+  assert.equal(copycat, sentinel, 'gioi han nay CHUA duoc dong; xem comment ngay tren')
 })
