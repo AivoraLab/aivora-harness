@@ -146,6 +146,42 @@ test('ten tool trung prototype (constructor/toString) khong lay mo ta cua Object
   assert.ok(!wire.criteria.constructor.includes('native code'))
 })
 
+// Hoi quy rv26 vong hai (F1): nhanh pass-through chep thang criteria cua cau
+// `score` da co `type`, nen mot danh sach 12 hay 50 muc di thang len L0 va bi
+// tra 422 `too_long` (OpenAPI: 1..10). Dung la loai loi PR nay sinh ra de diet.
+test('score da co type van bi cat ve 1..10 (rv26 F1)', () => {
+  for (const n of [12, 50]) {
+    const criteria = Array.from({ length: n }, (_, i) => `level-${i}`)
+    const wire = toWireQuestion({ type: 'score', instructions: 'x', criteria })
+    assert.equal(wire.type, 'score')
+    // Phai la thang do mac dinh, KHONG phai ban cat cut cua danh sach dai:
+    // ban cat vua qua 10 muc vua sai ngu nghia, va L0 tra 422 vi the.
+    assert.deepEqual(
+      wire.criteria,
+      ['no', 'unclear', 'yes'],
+      `n=${n}: danh sach ngoai 1..10 phai dung thang do mac dinh`,
+    )
+  }
+  for (const n of [0, 1, 3, 10]) {
+    const criteria = Array.from({ length: n }, (_, i) => `level-${i}`)
+    const wire = toWireQuestion({ type: 'score', instructions: 'x', criteria })
+    assert.equal(wire.type, 'score')
+    assert.ok(wire.criteria.length >= 1, `n=${n} phai co it nhat 1 muc`)
+    assert.ok(wire.criteria.length <= 10, `n=${n} phai con toi da 10 muc`)
+  }
+})
+
+// Hoi quy rv26 vong hai (F2): ban sua `__proto__` tung bi vo hieu khi cat con
+// 255 khoa, vi buoc cat dung gan thuong. Ket qua: mat mot lua chon va mat khoa.
+test('cat con 255 khoa van giu ten __proto__ (rv26 F2)', () => {
+  const names = ['__proto__', ...Array.from({ length: 300 }, (_, i) => `tool-${i}`)]
+  const wire = toWireQuestion({ id: 'x', text: 't', criteria: names })
+  assert.equal(wire.type, 'choice')
+  assert.equal(Object.keys(wire.criteria).length, 255)
+  assert.equal(Object.prototype.hasOwnProperty.call(wire.criteria, '__proto__'), true)
+  assert.deepEqual(Object.keys({}), [])
+})
+
 test('toWireQuestions giu thu tu va danh khoa theo chi so "0".."n"', () => {
   const { compiled } = questionsFor(oneUserMessage, READ_TOOLS)
   const wire = toWireQuestions(compiled)

@@ -147,10 +147,19 @@ export function toWireQuestion(question) {
       }
       return { type: 'score', instructions, criteria: [...SCORE_LEVELS] }
     }
-    // score / noul / box: giu type, giu criteria mang neu co.
+    // score / noul / box: giu type. `score` phai co criteria mang 1..10 muc
+    // (OpenAPI), nen cat dung gioi han thay vi gui thang: gui mot mang 12 muc
+    // se bi L0 tra 422 `too_long`, tuc dung loai loi PR nay sinh ra de diet.
+    // Rong/mat criteria cua `score` thi dung thang do mac dinh.
     const wire = { type: typed, instructions }
-    if (Array.isArray(question.criteria)) wire.criteria = [...question.criteria]
-    else if (typed === 'score') wire.criteria = [...SCORE_LEVELS]
+    if (typed === 'score') {
+      const given = Array.isArray(question.criteria) ? question.criteria : []
+      const levels = given.length >= 1 && given.length <= MAX_SCORE_LEVELS ? given : [...SCORE_LEVELS]
+      wire.criteria = levels.slice(0, MAX_SCORE_LEVELS)
+      if (wire.criteria.length === 0) wire.criteria = [...SCORE_LEVELS]
+    } else if (Array.isArray(question.criteria)) {
+      wire.criteria = [...question.criteria]
+    }
     return wire
   }
 
@@ -164,12 +173,28 @@ export function toWireQuestion(question) {
   return { type: 'score', instructions, criteria: [...SCORE_LEVELS] }
 }
 
-/** OpenAPI: `choice.criteria` toi da 255 khoa. */
+/** Gioi han cua `score.criteria` theo OpenAPI. */
+const MAX_SCORE_LEVELS = 10
+
+/**
+ * OpenAPI: `choice.criteria` toi da 255 khoa.
+ *
+ * Phai dung `defineProperty` y nhu `buildCriteria`: gan thuong se dot mat khoa
+ * `__proto__`, lam cau hoi mat mot lua chon VA vo hieu hoa ban sua o
+ * `buildCriteria`. (rv26 bat duoc o vong hai.)
+ */
 function truncateCriteria(criteria) {
   const keys = Object.keys(criteria)
   if (keys.length <= 255) return criteria
   const kept = {}
-  for (const key of keys.slice(0, 255)) kept[key] = criteria[key]
+  for (const key of keys.slice(0, 255)) {
+    Object.defineProperty(kept, key, {
+      value: criteria[key],
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    })
+  }
   return kept
 }
 
