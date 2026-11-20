@@ -13,6 +13,11 @@ const EMPTY_VIEW = {
   lastRole: null,
   messageCount: 0,
   hasUserText: false,
+  // Ba truong cho cong an toan cua issue #25: lich su goi tool (de phat hien
+  // lap), so lan loi gan nhat cua tung tool, va chuoi buoc khong tien.
+  toolCallHistory: [],
+  consecutiveErrors: new Map(),
+  noProgressStreak: 0,
 }
 
 test('khong co message nao thi tra ve view rong', () => {

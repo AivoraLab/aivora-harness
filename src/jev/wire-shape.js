@@ -39,6 +39,12 @@ export const TOOL_DESCRIPTIONS = Object.freeze({
   glob: 'Find files whose path matches a glob pattern.',
   web_search: 'Search the web for pages or current information.',
   web_fetch: 'Fetch the content of one specific URL.',
+  // Lua chon abstain (compile.js). Mo ta phai CHAT: ban dau viet "choose this
+  // when no tool should run", va L0 chon no 14/28 lan (issue #25) — bien no
+  // thanh cho tron khi khong chac, ke ca khi mot tool ro rang ap dung.
+  // Nay chi cho phep hai truong hop da xong, va noi ro "khong chac" KHONG phai
+  // ly do chon none.
+  none: 'Select ONLY if one of these two is true: (a) the user request has already been fully answered, or (b) none of the listed tools can do anything relevant to it. Do not select it because you are unsure which tool fits - if any listed tool could reasonably be used, choose that tool instead.',
 })
 
 /**

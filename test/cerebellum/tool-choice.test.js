@@ -19,6 +19,7 @@ import { validateAnswers, ProposalError } from '../../src/jev/validate.js'
 import { routeDecision, argumentsValid } from '../../src/cerebellum/route.js'
 import { buildView } from '../../src/cerebellum/view.js'
 import { toolSummary } from '../../src/cerebellum/profiles.js'
+import { toWireQuestions } from '../../src/jev/wire-shape.js'
 
 const TOOL_CHOICE_ID = 'tool-choice'
 
@@ -73,7 +74,7 @@ test('compile -> validate -> route: L0 chon duoc tool, arguments di den toolCall
   const questions = compileQuestions(view, summary)
 
   assert.equal(questions[0].id, TOOL_CHOICE_ID, 'cau chon tool phai dung o vi tri 0')
-  assert.deepEqual(questions[0].criteria, ['read', 'grep'])
+  assert.deepEqual(questions[0].criteria, ['read', 'grep', 'none'])
 
   const envelope = {
     answers: l0Answers(questions, { choice: 'read', args: { file_path: 'docs/DETAIL.md' } }),
@@ -99,9 +100,48 @@ test('cau hoi chon tool o vi tri 0 va criteria la giao voi danh sach chi doc', (
   const questions = compileQuestions(view, summary)
 
   assert.equal(questions[0].id, TOOL_CHOICE_ID)
-  assert.deepEqual(questions[0].criteria, ['glob', 'web_fetch'])
+  // `none` luon o cuoi: la lua chon abstain cua issue #25, khong phai tool.
+  assert.deepEqual(questions[0].criteria, ['glob', 'web_fetch', 'none'])
   assert.ok(!questions[0].criteria.includes('write'), 'tool ghi khong duoc vao criteria')
   assert.equal(questions.length, 9, 'them mot cau, khong cat cau nao')
+})
+
+test('"none" khong bao gio duoc gui di nhu mot tool that (issue #25)', () => {
+  const { view, summary } = scenario({ tools: [{ name: 'glob' }, { name: 'web_fetch' }] })
+  const questions = compileQuestions(view, summary)
+  const wire = toWireQuestions(questions)
+
+  // Cau 0 la choice; `none` phai co mat de L0 abstain duoc...
+  assert.ok(Object.hasOwn(wire['0'].criteria, 'none'), 'none phai co trong criteria gui L0')
+  // ...va mo ta phai noi ro do la "khong lam gi", khong phai ten mot tool.
+  // Mo ta phai CHAT (issue #25): loc rieng hai truong hop cho phep va noi ro
+  // "khong chac" KHONG phai ly do chon none — ban dau mai moi truong hop lo.
+  assert.match(wire['0'].criteria.none, /already been fully answered/i)
+  assert.match(wire['0'].criteria.none, /none of the listed tools can do anything/i)
+  assert.match(wire['0'].criteria.none, /Do not select it because you are unsure/i)
+  // Khong cau nao khac sinh ra lua chon none.
+  for (const [key, question] of Object.entries(wire)) {
+    if (key === '0') continue
+    assert.equal(question.type, 'score', `cau ${key} khong duoc mang none`)
+  }
+})
+
+test('chon "none" thi route khong bao gio tra direct (issue #25)', () => {
+  const { view, summary } = scenario({ tools: [{ name: 'glob' }, { name: 'web_fetch' }] })
+  const questions = compileQuestions(view, summary)
+  const wire = toWireQuestions(questions)
+  // Cau 0 la `choice`: phai co probabilities dung bo khoa cua criteria.
+  const keys = Object.keys(wire['0'].criteria)
+  const probabilities = Object.fromEntries(keys.map((key) => [key, key === 'none' ? 0.9 : 0.1 / (keys.length - 1)]))
+  const envelope = {
+    answers: Object.fromEntries(questions.map((_, index) => [String(index), { confidence: 0.9 }])),
+  }
+  envelope.answers['0'] = { choice: 'none', confidence: 0.99, probabilities }
+  const { answers } = validateAnswers(envelope, wire)
+
+  const route = routeDecision(answers, view, summary)
+  assert.equal(route.kind, 'clarify')
+  assert.equal(route.toolCall, null)
 })
 
 test('giao rong: khong them cau hoi chon tool, route khong tra direct', () => {

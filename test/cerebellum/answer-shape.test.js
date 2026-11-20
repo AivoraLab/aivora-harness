@@ -66,11 +66,22 @@ test('answers as an object keyed by index, L0 shape', () => {
 })
 
 test('plain object answer keeps its arguments', () => {
-  const answers = [{ id: 'tool-choice', tool: 'read', arguments: { file_path: 'package.json' } }]
+  // `confidence` la bat buoc tu issue #25: thieu no thi khong phuc vu (fail
+  // closed), nen fixture phai mang confidence that.
+  const answers = [
+    { id: 'tool-choice', tool: 'read', arguments: { file_path: 'package.json' }, confidence: 0.9 },
+  ]
   const result = routeDecision(answers, view(), summary())
   assert.equal(result.kind, 'direct')
   assert.equal(result.toolCall.name, 'read')
   assert.deepEqual(result.toolCall.arguments, { file_path: 'package.json' })
+})
+
+test('thieu confidence thi KHONG phuc vu, du tool-call hop le (issue #25)', () => {
+  const answers = [{ id: 'tool-choice', tool: 'read', arguments: { file_path: 'package.json' } }]
+  const result = routeDecision(answers, view(), summary())
+  assert.equal(result.kind, 'clarify')
+  assert.equal(result.toolCall, null)
 })
 
 test('missing answer still gives clarify', () => {

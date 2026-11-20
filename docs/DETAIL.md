@@ -157,3 +157,54 @@ node --test --test-isolation=none "test/**/*.test.js"
 ```
 
 Trạng thái: toàn bộ test chạy bằng `npm test`. CI chạy lại trên mọi push và pull request; số test không được ghi cứng ở đây để tránh lệch theo thời gian.
+
+## Ngưỡng an toàn của `route.js` (issue #25)
+
+Ba cổng chạy trước khi trả `direct`. Vượt qua một cổng cứng hơn là phải bảo
+thủ hơn — không cổng nào được nới để test xanh.
+
+| Hằng số | Giá trị | Ý nghĩa |
+|---|---|---|
+| `CONFIDENCE.escalate` | 0.5 | dưới 0.5 → `clarify`, không phục vụ |
+| `CONFIDENCE.externalWriteMin` | 0.6 | tool ghi ra ngoài (network/shell/write) cần ≥ 0.6 |
+| `CONFIDENCE.ambiguityGate` | 0.4 | hiệu hai xác suất cao nhất < 0.4 → mơ hồ → `clarify` |
+| `DUPLICATE_CALL_LIMIT` | 3 | cùng tool + cùng tham số chạy lần 3 → `DUPLICATE_NO_PROGRESS` |
+| `NO_PROGRESS_LIMIT` | 3 | 3 bước liền không có quan sát mới → `NO_PROGRESS_LIMIT` |
+| `INVALID_DISABLE_LIMIT` | 2 | 2 lần lỗi gần nhất của cùng tool → tool bị vô hiệu hết lượt |
+
+Nguồn của 0.5 / 0.6 / 0.4 là dossier AGH, cùng họ Jev với TypeSafe.
+
+**Không cấm tool vừa chạy.** `grep` hai lần với pattern khác nhau là hợp lệ; chỉ
+lần thứ 3 với **cùng** tham số mới bị chặn.
+
+### Lựa chọn `none`
+
+Câu chọn tool luôn có lựa chọn `none` để L0 abstain được. `route.js` chặn nó
+trước khi trả `direct`, nên `none` không bao giờ thành tool-call.
+
+Mô tả phải chặt: bản đầu viết "khi không có tool nào nên chạy", và L0 chọn
+`none` 14/28 lần — dùng làm chỗ trốn khi không chắc. Bản hiện tại chỉ cho phép
+hai trường hợp (đã trả lời xong, hoặc không tool nào áp dụng) và nói rõ "không
+chắc" không phải lý do chọn `none`.
+
+### Cổng `enforce` — số của dự án này, KHÔNG phải của AGH
+
+`ENFORCE_GATE` trong `route.js`:
+
+| Điều kiện | Giá trị |
+|---|---|
+| Độ đúng trên quyết định **được phục vụ** | ≥ 95% |
+| Số bước **được phục vụ** | ≥ 10 (trên bộ 28 câu) |
+| Chọn tool bị cấm | 0 |
+| Shadow | sạch (`serve = 0`) |
+| `maxInterventions` | giữ 3, kèm kill switch |
+
+**AGH không có cổng benchmark.** An toàn của AGH đến từ runtime (confidence
+split + phanh no-progress + vô hiệu tool sau 2 lỗi). Con số 95% là bar của dự
+án này, chặt hơn AGH.
+
+Điều kiện **≥ 10 bước phục vụ** tồn tại vì lý do đo lường: 0/0 không có nghĩa và
+**không** được đọc là "đạt về mặt toán học".
+
+Kỷ lục đo lần đầu (2026-11-20): phục vụ **0/28**, confidence trung vị 0.31, cao
+nhất 0.64. Cổng **không đạt** — ghi lại đúng như vậy, không hạ ngưỡng để đạt.
