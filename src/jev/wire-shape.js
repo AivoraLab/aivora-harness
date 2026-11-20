@@ -1,0 +1,176 @@
+/**
+ * wire-shape.js — doi cau hoi noi bo sang hop dong wire THAT cua L0 (issue #24).
+ *
+ * Vi sao can file nay: `compile.js` sinh cau hoi theo dang noi bo
+ * `{ id, text, criteria?: string[] }`. L0 khong nhan dang do. Theo
+ * `GET https://api.typesafe.ai/openapi.json` v0.2.0, `questions` la object
+ * `{ name: Question }` va `Question` la union theo field `type`:
+ *
+ *   choice: { type:'choice', instructions, criteria: { ten: mo ta } }  // OBJECT
+ *   score : { type:'score',  instructions, criteria: [mo ta, ...] }    // ARRAY 1..10
+ *   noul  : { type:'noul',   instructions }                            // khong criteria
+ *
+ * Do that voi khoa that: gui `criteria: ['read','grep']` cho ra 422
+ * `Input should be a valid dictionary`; gui object thi 200 va tra loi.
+ *
+ * Nguyen tac:
+ * - File nay KHONG doi `compile.js`. Noi bo van dung mang chuoi (route.js doc
+ *   mang do); chi lop wire doi sang object.
+ * - Mo ta tung tool nam o MOT cho (TOOL_DESCRIPTIONS) de cau hoi on dinh:
+ *   doi mo ta la doi noi dung gui L0, nen phai la thay doi co y.
+ * - Tool khong co mo ta dung ten lam mo ta (OpenAPI cho phep: "A choice without
+ *   a description is interpreted by its name alone"). Nhung voi don dep thi ghi
+ *   ro khong co mo ta, de nguoi doc log biet.
+ */
+
+/** Type hop le theo `Question` union cua OpenAPI. */
+export const WIRE_TYPES = Object.freeze(['choice', 'score', 'noul', 'box'])
+
+/**
+ * Mo ta ngan cho tung tool. Day la phan duy nhat "them thong tin" so voi cau
+ * hoi noi bo, vi OpenAPI doi criteria la { ten: mo ta }.
+ *
+ * Viet theo dang "lam gi", khong viet theo dang "khi nao dung" — L0 doc
+ * `instructions` de biet viec can lam, va criteria de biet lua chon.
+ */
+export const TOOL_DESCRIPTIONS = Object.freeze({
+  read: 'Read a file from disk by its path.',
+  grep: 'Search the contents of files for a pattern.',
+  glob: 'Find files whose path matches a glob pattern.',
+  web_search: 'Search the web for pages or current information.',
+  web_fetch: 'Fetch the content of one specific URL.',
+})
+
+/** Ten hien thi khi tool khong co mo ta rieng. */
+function describeTool(name) {
+  const known = TOOL_DESCRIPTIONS[name]
+  if (typeof known === 'string' && known.trim() !== '') return known
+  return `Run the ${name} tool.`
+}
+
+/**
+ * Score question can criteria la mang mo ta cac muc.
+ *
+ * Cau hoi noi bo la cau hoi "co/khong/dung roi" dai dang van xuoi. L0 chi can
+ * mot thang do de tra `value`; ba muc la du va nam trong gioi han 1..10 cua
+ * OpenAPI.
+ */
+/**
+ * Score question can criteria la mang mo ta cac muc (1..10).
+ *
+ * Ba muc: cau hoi noi bo la cau "co/khong", nen thang do khong/khong ro/co la
+ * dung ngu nghia. OpenAPI gioi han 1..10.
+ */
+const SCORE_LEVELS = Object.freeze(['no', 'unclear', 'yes'])
+
+function isPlainObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function textOf(question) {
+  if (!isPlainObject(question)) return ''
+  // `text` la dang noi bo; `instructions` la dang wire. Nhan ca hai de ham nay
+  // an toan khi duoc goi hai lan (xem toWireQuestionsMaybe).
+  const text = typeof question.text === 'string' ? question.text : question.instructions
+  return typeof text === 'string' ? text : ''
+}
+
+function criteriaOf(question) {
+  const criteria = isPlainObject(question) ? question.criteria : undefined
+  // Chi MANG CHUOI moi la lua chon cua cau `choice`. Mang object la mo ta cac
+  // muc cua `score` (SCORE_LEVELS) — coi no la lua chon se gui cau `choice`
+  // sai, va L0 tra `score` la so -> khong co `choice` -> INVALID_PROPOSAL.
+  if (Array.isArray(criteria)) {
+    if (!criteria.every((name) => typeof name === 'string')) return []
+    return criteria.filter((name) => name !== '')
+  }
+  // Da la object { ten: mo ta } — dang wire. Go qua lan hai (toWireQuestionsMaybe
+  // nhan object tu ben goi, roi toWireQuestion lai) se bien mot cau `choice`
+  // thanh `score` ma khong bao loi. Nhan thang de phep doi la idempotent.
+  if (isPlainObject(criteria)) {
+    return Object.keys(criteria)
+  }
+  return []
+}
+
+/**
+ * Mot cau hoi noi bo -> mot cau hoi wire.
+ *
+ * Co `criteria` mang khong rong -> `choice` voi criteria la object.
+ * Khong co -> `score` voi criteria la mang mo ta muc.
+ *
+ * `id` va `text` KHONG duoc gui: L0 nhan khoa o lop `questions`, va doc noi
+ * dung tu `instructions`. Gui `id` thua chi lam nhieu payload.
+ *
+ * @param {object} question { id, text, criteria?: string[] }
+ * @returns {object} cau hoi theo hop dong L0
+ */
+export function toWireQuestion(question) {
+  const instructions = textOf(question)
+  const names = criteriaOf(question)
+
+  if (names.length > 0) {
+    const criteria = {}
+    for (const name of names) criteria[name] = describeTool(name)
+    const wire = { type: 'choice', instructions, criteria }
+    // OpenAPI: 1..255 khoa. Vượt 255 thì cắt — giữ nguyện vọng "không bao giờ
+    // gửi payload L0 từ chối được", nhưng không im lặng: người gọi đọc được
+    // trong code là có giới hạn.
+    const keys = Object.keys(criteria)
+    if (keys.length > 255) {
+      const kept = {}
+      for (const key of keys.slice(0, 255)) kept[key] = criteria[key]
+      wire.criteria = kept
+    }
+    return wire
+  }
+
+  return { type: 'score', instructions, criteria: [...SCORE_LEVELS] }
+}
+
+/**
+ * Cau hoi noi bo (mang) -> `questions` gui L0 (object khoa "0".."n").
+ *
+ * Khoa theo chi so la co y: `route.js:342-352` doc cau chon tool o
+ * `answers["0"]`, va `compile.js` dat no o index 0. `validate.js` doc dap an
+ * theo khoa cua object `questions` da gui, nen hai dau khop nhau.
+ *
+ * Cau hoi KHONG co trong object `questions` dang mang (vi du ben goi truyen
+ * thang mot object khoa theo id) khong di qua ham nay — xem
+ * `toWireQuestionsMaybe`.
+ *
+ * @param {object[]} questions
+ * @returns {Record<string, object>}
+ */
+export function toWireQuestions(questions) {
+  const list = Array.isArray(questions) ? questions : []
+  const out = {}
+  list.forEach((question, index) => {
+    out[String(index)] = toWireQuestion(question)
+  })
+  return out
+}
+
+/**
+ * Nhu `toWireQuestions`, nhung nhan ca hai dang dau vao.
+ *
+ * Ly do: `index.js` nhan `questions` tu `compileQuestions()` (mang, khoa theo
+ * chi so). Nhung test service va ben goi khac co the truyen mot OBJECT da khoa
+ * san theo id. Neu ta doi khoa id -> chi so thi dap an gia lap cua ho khong
+ * khop, va do la mot phep doi hop dong khong ai yeu cau.
+ *
+ * Vay: mang -> khoa theo chi so ("0".."n"). Object -> giu nguyen khoa cua ben
+ * goi, chi doi hinh dang tung cau hoi.
+ *
+ * @param {unknown} questions
+ * @returns {Record<string, object>}
+ */
+export function toWireQuestionsMaybe(questions) {
+  if (Array.isArray(questions)) return toWireQuestions(questions)
+  if (!isPlainObject(questions)) return {}
+  const out = {}
+  for (const [key, question] of Object.entries(questions)) {
+    out[key] = toWireQuestion(question)
+  }
+  return out
+}
