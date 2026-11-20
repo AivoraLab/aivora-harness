@@ -113,7 +113,16 @@ export function apply(ctx, rawConfig) {
   function jev() {
     try {
       return typeof ctx.get === 'function' ? ctx.get('aivoraJev') : undefined
-    } catch {
+    } catch (error) {
+      let detail = 'unreadable error'
+      try {
+        const value = error?.message ?? error
+        const text = String(value)
+        if (text) detail = text.slice(0, 200)
+      } catch {
+        // A hostile thrown value must not prevent the middleware from falling through.
+      }
+      logger?.warn?.(`aivora-cerebellum: ctx.get(aivoraJev) failed: ${detail}`)
       return undefined
     }
   }

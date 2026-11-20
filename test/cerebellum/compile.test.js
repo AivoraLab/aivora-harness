@@ -207,6 +207,21 @@ test('summary.hasRunCode va hasPtc doi thi id doi', () => {
   assert.ok(ptcB.text.includes('PTC=yes'))
 })
 
+test('only explicit synthetic intent summary is echoed into the tool-choice question', () => {
+  const ordinary = compileQuestions(view(), summary())
+  const experimental = compileQuestions(view({ intentSummary: 'Open the known URL content.' }), summary())
+
+  assert.doesNotMatch(ordinary[0].text, /Open the known URL content/)
+  assert.match(experimental[0].text, /Synthetic task intent: Open the known URL content\./)
+})
+
+test('tool-choice guidance requires complete grounded arguments without guessing', () => {
+  const question = compileQuestions(view(), summary())[0]
+  assert.match(question.text, /complete arguments/i)
+  assert.match(question.text, /required key/i)
+  assert.match(question.text, /never guess/i)
+})
+
 test('summary.counts duoc dung khi view.messageCount thieu', () => {
   const rawView = view({ messageCount: undefined })
   const a = compileQuestions(rawView, summary({ counts: { read: 2 } }))

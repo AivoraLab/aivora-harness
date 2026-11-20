@@ -261,6 +261,27 @@ test('khong co aivoraJev thi goi next(), khong nem', async () => {
   assert.equal(chunks[0].text, 'real')
 })
 
+test('ctx.get lookup error is reported while stream falls through safely', async () => {
+  const ctx = fakeCtx(goodService())
+  const failures = []
+  ctx.logger.warn = (...args) => failures.push(args)
+  ctx.get = () => { throw new Error('service lookup failed') }
+  apply(ctx, { enabled: true, mode: 'shadow', enabledSessions: [SESSION] })
+  const handler = streamHandler(ctx).callback
+
+  let called = 0
+  const next = () => {
+    called += 1
+    return downstream()
+  }
+
+  const chunks = await drain(handler(options(), next))
+  assert.equal(called, 1, 'lookup failure must still fall through to the real model')
+  assert.equal(chunks[0].text, 'real')
+  assert.equal(failures.length, 1, 'lookup failure must not be silently swallowed')
+  assert.match(failures[0].join(' '), /service lookup failed/)
+})
+
 test('aivoraJev.decide nem thi goi next() — middleware khong duoc giet turn', async () => {
   const ctx = fakeCtx({ decide: async () => { throw new Error('L0 down') } })
   apply(ctx, { enabled: true, mode: 'enforce', enabledSessions: [SESSION] })

@@ -113,6 +113,24 @@ test('view khong chua message hay noi dung', () => {
   assert.equal('messages' in view, false)
 })
 
+test('synthetic intent summary is opt-in, normalized, and bounded', () => {
+  const options = {
+    tools: ['read'],
+    messages: [{ role: 'user', content: 'real user content stays private' }],
+    intentSummary: '  Open   the known file: package.json  ',
+  }
+  const live = buildView(options)
+  assert.equal(Object.hasOwn(live, 'intentSummary'), false)
+  assert.equal(JSON.stringify(live).includes(options.intentSummary), false)
+
+  const synthetic = buildView(options, { includeIntentSummary: true })
+  assert.equal(synthetic.intentSummary, 'Open the known file: package.json')
+  assert.equal(JSON.stringify(synthetic).includes('real user content stays private'), false)
+
+  const long = buildView({ intentSummary: 'x'.repeat(500) }, { includeIntentSummary: true })
+  assert.equal(long.intentSummary.length, 240)
+})
+
 test('tat dinh va khong sua options', () => {
   const tools = ['write', 'read']
   const options = { tools, messages: [{ role: 'user', content: 'x' }] }
