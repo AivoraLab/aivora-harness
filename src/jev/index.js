@@ -12,6 +12,7 @@ import { createSemaphore } from './semaphore.js'
 import { postDecision, WireError } from './wire.js'
 import { createTelemetry } from './telemetry.js'
 import { validateAnswers, ProposalError } from './validate.js'
+import { toWireQuestionsMaybe } from './wire-shape.js'
 import { estimateTokens, fitBudget } from './budget.js'
 import { resolveApiKey, validateConfig } from './schema.js'
 
@@ -116,6 +117,13 @@ export function createJevClient(config, deps = {}) {
       return reportDegraded('COOLDOWN', `thu lai sau ${cooldownUntil - started} ms`)
     }
 
+    // Cau hoi noi bo la mang `{ id, text, criteria?: string[] }`. L0 KHONG nhan
+    // dang do (issue #24): `questions` phai la object khoa "0".."n", moi cau
+    // phai co `type`, va criteria cua `choice` phai la object { ten: mo ta }.
+    // Doi o MOT cho, truoc khi gui — `compile.js` giu nguyen dang noi bo de
+    // `route.js` doc mang criteria nhu cu.
+    const wireQuestions = toWireQuestionsMaybe(questions)
+
     let validated
     try {
       const envelope = await semaphore.run(() =>
@@ -124,13 +132,16 @@ export function createJevClient(config, deps = {}) {
           apiKey,
           model: config.model,
           state: fitted.state,
-          questions,
+          questions: wireQuestions,
           timeoutMs: request?.deadlineMs ?? config.timeoutMs,
           signal: request?.signal,
           fetchImpl,
         }),
       )
-      validated = validateAnswers(envelope, questions)
+      // Doi chieu dap an voi CHINH object da gui, khong phai mang noi bo: khoa
+      // phai trung voi khoa L0 tra ve, neu khong phep kiem `criteria` va
+      // `probabilities` se so voi sai thu.
+      validated = validateAnswers(envelope, wireQuestions)
     } catch (error) {
       if (error instanceof ProposalError) {
         // INVALID_PROPOSAL la ket cuc du kien cua mot model tra loi sai hop

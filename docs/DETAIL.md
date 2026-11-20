@@ -44,7 +44,7 @@ const result = await jev.decide({
   label: 'my-feature.classify',
   state: { text: userInput },
   questions: {
-    kind: { criteria: ['bug', 'feature', 'question'] },
+    kind: { type: 'choice', instructions: 'loai gi?', criteria: { bug: 'loi', feature: 'tinh nang', question: 'cau hoi' } },
   },
 })
 
@@ -55,6 +55,30 @@ if (result.degraded) {
   const confidence = result.answers.kind.confidence
 }
 ```
+
+### Hợp đồng L0 — dạng thật của `questions`
+
+`questions` là **object** `{ tên: Question }`; đáp án trả về theo đúng những tên đó.
+`Question` là union theo field `type` (nguồn: `GET https://api.typesafe.ai/openapi.json`):
+
+| `type` | `criteria` | Bắt buộc |
+|---|---|---|
+| `choice` | **object** `{ tên: mô tả }`, 1..255 khoá | `type`, `criteria` |
+| `score` | **array** mô tả các mức, 1..10 phần tử | `type`, `criteria` |
+| `noul` | không có `criteria` (có/không) | `type` |
+
+Gửi `criteria` dạng **mảng chuỗi** cho `choice` sẽ bị L0 trả `422`
+(`Input should be a valid dictionary`) — đây là lỗi đã gặp, xem issue #24.
+
+`score` chỉ nhận **1..10** mức. `wire-shape.js` **âm thầm** thay thang đo mặc
+định `['no','unclear','yes']` nếu bên gọi đưa vào một danh sách ngoài khoảng đó:
+đẩy nguyên danh sách lên L0 sẽ bị `422 too_long`, và hỏng hẳn còn tệ hơn hỏng
+ngầm. Hệ quả cần biết: một thang **11 mức trở lên** của bạn sẽ trở thành thang
+3 mức — giá trị `score` trả về khi đó đọc theo 3 mức, không theo thang gốc.
+
+Trong bundle, `compile.js` giữ dạng nội bộ `{ id, text, criteria: string[] }` cho
+`route.js`. `src/jev/wire-shape.js` là lớp duy nhất đổi sang dạng wire trước khi
+gửi, và `validate.js` đọc được cả hai dạng.
 
 ### 3. Kiểm trạng thái trước khi gọi
 

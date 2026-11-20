@@ -138,7 +138,7 @@ test('cau hoi qua lon thi QUESTIONS_TOO_LARGE', async () => {
   const result = await client.decide({
     label: 't',
     state: {},
-    questions: { q: { criteria: ['a'.repeat(500)] } },
+    questions: { q: { type: 'score', instructions: 'danh gia', criteria: ['a'.repeat(500)] } },
   })
   assert.equal(result.degraded, 'QUESTIONS_TOO_LARGE')
 })
@@ -160,7 +160,7 @@ test('thanh cong thi tra answers va cache lai', async () => {
       }
     },
   })
-  const req = { label: 'cerebellum.step', state: { goal: 'g' }, questions: { op: { criteria: ['read', 'write'] } } }
+  const req = { label: 'cerebellum.step', state: { goal: 'g' }, questions: { op: { type: 'choice', instructions: 'chon mot lua chon', criteria: { read: 'read description', write: 'write description' } } } }
 
   const first = await client.decide(req)
   assert.equal(first.answers.op.choice, 'read')
@@ -196,7 +196,7 @@ test('proposal sai hop dong thi INVALID_PROPOSAL', async () => {
   const result = await client.decide({
     label: 't',
     state: {},
-    questions: { op: { criteria: ['read', 'write'] } },
+    questions: { op: { type: 'choice', instructions: 'chon mot lua chon', criteria: { read: 'read description', write: 'write description' } } },
   })
   assert.equal(result.degraded, 'INVALID_PROPOSAL')
 })
@@ -293,7 +293,7 @@ test('cache hit van ghi mot dong telemetry', async () => {
         },
       },
     )
-    const req = { label: 'cerebellum.step', state: { g: 1 }, questions: { op: { criteria: ['a', 'b'] } } }
+    const req = { label: 'cerebellum.step', state: { g: 1 }, questions: { op: { type: 'choice', instructions: 'chon mot lua chon', criteria: { a: 'a description', b: 'b description' } } } }
 
     await client.decide(req)
     await client.decide(req)
@@ -333,7 +333,7 @@ test('INVALID_PROPOSAL KHONG kich hoat cooldown', async () => {
     const r = await client.decide({
       label: 't',
       state: { i },
-      questions: { op: { criteria: ['a', 'b'] } },
+      questions: { op: { type: 'choice', instructions: 'chon mot lua chon', criteria: { a: 'a description', b: 'b description' } } },
     })
     assert.equal(r.degraded, 'INVALID_PROPOSAL', `lan ${i + 1} phai la INVALID_PROPOSAL`)
   }
@@ -383,7 +383,7 @@ test('cac nhanh ha cap deu ghi telemetry, tru MODE_OFF', async () => {
       validateConfig({ apiKey: 'k', requestBudgetTokens: 2, telemetryEnabled: true, telemetryDir: dir }).config,
       { fetchImpl: async () => { throw new Error('khong duoc goi') } },
     )
-    const c = await tiny.decide({ label: 't3', state: {}, questions: { q: { criteria: ['a'.repeat(500)] } } })
+    const c = await tiny.decide({ label: 't3', state: {}, questions: { q: { type: 'score', instructions: 'danh gia', criteria: ['a'.repeat(500)] } } })
     assert.equal(c.degraded, 'QUESTIONS_TOO_LARGE')
     await flush()
 
@@ -425,7 +425,7 @@ test('cooldown KHONG chan cache hit', async () => {
       },
     },
   )
-  const cachedReq = { label: 'cached', state: { g: 1 }, questions: { op: { criteria: ['a', 'b'] } } }
+  const cachedReq = { label: 'cached', state: { g: 1 }, questions: { op: { type: 'choice', instructions: 'chon mot lua chon', criteria: { a: 'a description', b: 'b description' } } } }
 
   const first = await client.decide(cachedReq)
   assert.equal(first.answers.op.choice, 'a')

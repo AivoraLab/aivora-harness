@@ -108,13 +108,53 @@ export function validateAnswers(envelope, questions) {
   return { answers, usage }
 }
 
+/**
+ * Tên các lựa chọn của một câu hỏi.
+ *
+ * Hai dang phai nhan, va dang nao cung la co y:
+ * - `criteria` la OBJECT `{ ten: mo ta }` — hop dong wire that cua L0 cho cau
+ *   `choice` (openapi v0.2.0). Day la dang `index.js` gui di.
+ * - `criteria` la MANG chuoi — dang noi bo cua `compile.js`. `route.js` doc
+ *   mang do, va test cu gum theo no.
+ *
+ * Deu tra ve MANG TEN, de phan con lai cua file nay khong phai biet dang nao.
+ * Cau `score`/`noul` khong co lua chon -> null.
+ */
 function criteriaOf(question) {
   if (!question || typeof question !== 'object') return null
-  const list = question.criteria ?? question.choices ?? question.options
-  if (!Array.isArray(list) || list.length === 0) return null
-  const ids = list
-    .map((entry) => (typeof entry === 'string' ? entry : entry?.id))
-    .filter((id) => typeof id === 'string')
+  const listed = question.criteria ?? question.choices ?? question.options
+
+  // `type` co san trong hop dong wire thi no la nguon su that, khong doan.
+  // `score` tra `value`/`score` la so, khong bao gio co `choice` — coi no nhu
+  // cau `choice` se nem "choice not in criteria" (loi that, issue #24).
+  const type = typeof question.type === 'string' ? question.type : null
+  if (type === 'score' || type === 'noul' || type === 'box') return null
+  if (type === 'choice' && listed && typeof listed === 'object' && !Array.isArray(listed)) {
+    const keys = Object.keys(listed)
+    return keys.length === 0 ? null : keys
+  }
+
+  // OBJECT `{ ten: mo ta }` — dang wire that cua cau `choice` (openapi v0.2.0).
+  if (listed && typeof listed === 'object' && !Array.isArray(listed)) {
+    const keys = Object.keys(listed)
+    return keys.length === 0 ? null : keys
+  }
+
+  if (!Array.isArray(listed) || listed.length === 0) return null
+
+  // MANG OBJECT co the la hai thu khac nhau:
+  // - `[{ id: 'a' }, { id: 'b' }]`  -> lua chon (dang cu, giu de khong pha)
+  // - `['no', 'unclear', 'yes']` mo ta muc cua `score` -> khong phai lua chon
+  // Phan biet bang `id`: khong co id nao thi khong phai lua chon.
+  const ids = []
+  for (const entry of listed) {
+    if (typeof entry === 'string') {
+      if (entry !== '') ids.push(entry)
+    } else if (entry && typeof entry === 'object' && typeof entry.id === 'string' && entry.id !== '') {
+      ids.push(entry.id)
+    }
+  }
+  if (ids.length !== listed.length) return null
   return ids.length === 0 ? null : ids
 }
 
