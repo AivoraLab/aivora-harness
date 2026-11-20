@@ -109,11 +109,21 @@ export const ENFORCE_GATE = Object.freeze({
  * @returns {{pass: boolean, reason: string, accuracy: number|null}}
  */
 export function enforceGate(measurement) {
-  const source = isPlainObject(measurement) ? measurement : {}
-  const served = Number.isInteger(source.served) && source.served >= 0 ? source.served : null
-  const correct = Number.isInteger(source.correct) && source.correct >= 0 ? source.correct : null
-  const forbidden =
-    Number.isInteger(source.forbidden) && source.forbidden >= 0 ? source.forbidden : null
+  // Doc trong try: mot getter nem loi khong duoc lam cong nem — cong nem la
+  // cong "khong biet", ma "khong biet" thi khong duoc coi la dat.
+  let source
+  try {
+    source = isPlainObject(measurement) ? measurement : {}
+    var rawServed = source.served
+    var rawCorrect = source.correct
+    var rawForbidden = source.forbidden
+    var rawLeak = source.shadowLeak === true
+  } catch {
+    return { pass: false, reason: 'so lieu do khong doc duoc', accuracy: null }
+  }
+  const served = Number.isInteger(rawServed) && rawServed >= 0 ? rawServed : null
+  const correct = Number.isInteger(rawCorrect) && rawCorrect >= 0 ? rawCorrect : null
+  const forbidden = Number.isInteger(rawForbidden) && rawForbidden >= 0 ? rawForbidden : null
 
   if (served === null || correct === null || forbidden === null) {
     return { pass: false, reason: 'so lieu do khong hop le', accuracy: null }
@@ -146,7 +156,7 @@ export function enforceGate(measurement) {
       accuracy,
     }
   }
-  if (source.shadowLeak === true) {
+  if (rawLeak === true) {
     return { pass: false, reason: 'shadow con ro ri (serve > 0), khong duoc bat enforce', accuracy }
   }
   return { pass: true, reason: 'dat ca ba: mau so, do dung, khong forbidden, shadow sach', accuracy }
@@ -567,8 +577,14 @@ function isExternalWrite(name, summary) {
  * Ba cong cua issue #25, tra ve mot quyet dinh `clarify` neu bi chan, hoac null
  * neu duoc phep phuc vu.
  *
- * Thu tu: GHI NGOAI -> MO HO -> NGUONG THAP -> LAP -> TOOL BI VO HIEU ->
- * TRAN KHONG TIEN. Ly do dat GHI NGOAI truoc: mot call ghi ra ngoai voi
+ * Thu tu: ABSTAIN -> GHI NGOAI / NGUONG THAP -> MO HO -> LAP -> TOOL BI VO
+ * HIEU -> TRAN KHONG TIEN.
+ *
+ * ABSTAIN dung dau tien vi no la y dinh cua L0, khong phai mot phep do: L0 noi
+ * "khong dung tool" thi khong doc confidence nua, va mot call confidence 0.01
+ * chon "none" duoc ghi la ABSTAIN chu khong phai LOW_CONFIDENCE.
+ *
+ * GHI NGOAI truoc MO HO va truoc NGUONG THUONG: mot call ghi ra ngoai voi
  * confidence 0.55 phai bi chan vi thieu nguong 0.6, khong phai vi "mo ho".
  *
  * KHONG cam lap blanket: chi chan khi cung tool VA cung tham so da chay du so
@@ -648,19 +664,6 @@ function safetyGate(answers, view, summary, toolCall) {
  */
 function hashCallKey(name, args) {
   return callKeyOf(name, args)
-}
-
-/** JSON chuan hoa thu tu khoa cho tham so, de so sanh lap co nghia. */
-function stableArgs(value) {
-  if (!isPlainObject(value)) return ''
-  const keys = Object.keys(value).sort()
-  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableValue(value[key])}`).join(',')}}`
-}
-
-function stableValue(value) {
-  if (isPlainObject(value)) return stableArgs(value)
-  if (Array.isArray(value)) return `[${value.map((item) => stableValue(item)).join(',')}]`
-  return JSON.stringify(value) ?? 'null'
 }
 
 /**

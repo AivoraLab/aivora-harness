@@ -62,3 +62,15 @@ test('du lieu rac khong lam ham nem va khong bao gio dat', () => {
     assert.equal(verdict.pass, false, `input ${JSON.stringify(bad)} phai KHONG dat`)
   }
 })
+
+// rv28 F4: getter nem loi lam cong nem, tuc cong "khong biet". "Khong biet"
+// khong duoc coi la dat, va cung khong duoc lam sap trinh goi.
+test('getter nem loi thi khong nem ra ngoai va KHONG dat', () => {
+  const hostile = {
+    get served() {
+      throw new Error('boom')
+    },
+  }
+  assert.doesNotThrow(() => enforceGate(hostile))
+  assert.equal(enforceGate(hostile).pass, false)
+})

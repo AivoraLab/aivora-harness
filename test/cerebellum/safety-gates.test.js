@@ -85,19 +85,25 @@ test('doc-only tool chi can escalate 0.5, khong bi doi 0.6', () => {
   assert.equal(route.kind, 'direct')
 })
 
-test('ambiguityGate: hai lua chon dau chenh nhau duoi 0.4 -> clarify', () => {
-  // 0.45 vs 0.40 -> chenh 0.05 < 0.4: mo ho du confidence 0.45
+// rv28 F1: test cu dung confidence 0.45 — DUOI nguong escalate 0.5 — nen cong
+// NGUONG bat truoc va test khong phan biet duoc cong nao da chay. Tat cong mo ho
+// di thi test van xanh (mutation reddens 0 tests). Test nay phai co confidence
+// CAO va chi mo ho o probabilities, de chi cong mo ho co the bat no.
+test('ambiguityGate: confidence cao nhung hai lua chon sat nhau -> clarify', () => {
+  // confidence 0.9 >= 0.6 nen ca nguong thuong lan nguong ghi deu qua.
+  // 0.45 vs 0.40 -> chenh 0.05 < 0.4 => mo ho.
   const route = routeDecision(
-    choiceAnswer('read', 0.45, { read: 0.45, grep: 0.40, glob: 0.15 }),
+    choiceAnswer('read', 0.9, { read: 0.45, grep: 0.4, glob: 0.15 }),
     VIEW,
     SUMMARY,
   )
   assert.equal(route.kind, 'clarify')
+  assert.match(route.reason, /AMBIGUOUS/, 'phai bi cong MO HO bat, khong phai cong nguong')
 })
 
-test('ambiguityGate: chenh >= 0.4 thi duoc phuc vu', () => {
+test('ambiguityGate: confidence cao va chenh >= 0.4 thi duoc phuc vu', () => {
   const route = routeDecision(
-    choiceAnswer('read', 0.7, { read: 0.7, grep: 0.2, glob: 0.1 }),
+    choiceAnswer('read', 0.9, { read: 0.7, grep: 0.2, glob: 0.1 }),
     VIEW,
     SUMMARY,
   )
