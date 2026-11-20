@@ -182,6 +182,20 @@ export const REASONS = {
   toolDisabled: 'TOOL_DISABLED: tool da invalid lien tiep du so lan trong luot',
 }
 
+/**
+ * Ma mo dau cho mot loi NOI BO bat duoc trong `routeDecision`.
+ *
+ * Vi sao can: `catch` tung nuot loi that. Mot lan `hashCallKey` goi `callKeyOf`
+ * ma thieu import — `ReferenceError` bi bien thanh mot `clarify` hop le, nen MOI
+ * buoc bi chan im lang trong khi toan bo test van xanh. Chi chay voi L0 that
+ * moi lo ra.
+ *
+ * Khong doi hanh vi: van tra `clarify` (mot middleware nem se giet ca turn, va
+ * agent loop khong retry). Chi doi REASON, de loi hien ra trong log va trong
+ * test thay vi tron lan voi mot quyet dinh binh thuong.
+ */
+export const INTERNAL_ERROR_PREFIX = 'INTERNAL_ERROR:'
+
 const TURN_END_VALUES = new Set([
   'end',
   'ended',
@@ -715,9 +729,12 @@ export function routeDecision(answers, view, summary) {
     if (gate !== null) return gate
 
     return decision('direct', REASONS.direct, toolCall)
-  } catch {
-    // Khong con tool-call mac dinh: khong co cau tra loi chon tool thi khong
-    // duoc phep doan mot tool.
-    return decision('clarify', REASONS.clarify)
+  } catch (error) {
+    // Loi noi bo KHONG duoc giong mot clarify binh thuong. Truoc day cho nay
+    // la `catch {}` khong bat bien, nen mot ReferenceError bien thanh `clarify`
+    // va moi buoc bi chan im lang — da xay ra that voi `callKeyOf` (issue #25).
+    // Van tra `clarify` de khong giet ca turn, nhung reason phai mang ma loi.
+    const detail = String(error?.message ?? error).slice(0, 200)
+    return decision('clarify', `${INTERNAL_ERROR_PREFIX} ${detail}`)
   }
 }
