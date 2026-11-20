@@ -13,6 +13,28 @@
 Cổng Đợt 3 (issue #8) cần **shadow chạy ≥ 24h**: ghi quyết định, không phát stream
 tổng hợp, và sau đó không có lệch hành vi ngoài dự kiến.
 
+### Shadow 24h KHÔNG chứng minh L0 quyết định đúng
+
+Điều này phải nói trước, vì nó quyết định cách đọc báo cáo bên dưới.
+
+Shadow chỉ ghi `would-serve` / `skip` và **tần suất**. Nó không biết tool mà L0
+chọn có đúng không: `invalid-call` chỉ chặn tool-call **thiếu tham số**, không
+chặn **chọn sai tool**. Một `would-serve` với tool sai vẫn ghi `would-serve`.
+
+Đo được (issue #25, `main` @ `c155846`, 28 tình huống có đáp án):
+**46.4% đúng**, và **9/24** lần chọn đúng tool bị cấm. Nếu chạy shadow hôm nay,
+báo cáo sẽ có `would-serve` bình thường — trong khi gần hai phần ba quyết định là
+sai.
+
+Vì vậy, một báo cáo shadow sạch nghĩa đúng hai điều:
+
+1. **Không rò rỉ**: `serve = 0` suốt cửa sổ.
+2. **Tần suất như dự kiến**: L0 có thật sự được hỏi và có trả lời, không phải toàn
+   `degraded`.
+
+Nó **không** phải bằng chứng về độ đúng của quyết định. Độ đúng đo bằng bộ
+benchmark có đáp án (issue #25), không đo bằng shadow.
+
 Tại thời điểm viết mẫu này:
 
 - 8 guard của L1 đã xong và có test riêng.
@@ -23,6 +45,19 @@ Tại thời điểm viết mẫu này:
      an toàn: không ghi file, không phục vụ session nào.
   2. Cửa sổ ≥ 24h **chưa được thực hiện**. Đây là việc của người vận hành trên một
      session thật; không agent nào chạy thay được.
+
+### Bật `enforce` cần cả hai, không chỉ shadow
+
+Điều kiện (issue #25), phải đủ **tất cả**:
+
+- [ ] Shadow ≥ 24h **sạch**: `serve = 0`, có `would-serve` thật (không `degraded`).
+- [ ] Bộ benchmark có đáp án đạt ngưỡng độ chính xác do người chốt (đề xuất ≥ 85%)
+      và **0 lần chọn tool bị cấm**.
+- [ ] Vẫn giữ `maxInterventions = 3` và kill switch (`enabledSessions: []` là tắt
+      ngay, không cần gỡ plugin).
+
+Shadow sạch mà benchmark chưa đạt thì **không** bật. Benchmark đạt mà shadow có
+`serve` thì cũng **không** bật — đó là rò rỉ.
 
 Vì vậy mẫu này có hai phần: **cách chạy** (đã chuẩn bị) và **các mục phải điền sau
 khi chạy thật**.
