@@ -54,10 +54,10 @@ test('co ca tinh huong mo (mustNot rong) va tinh huong co dap an', () => {
 
 test('summarise chi dem tren buoc DA PHUC VU (mau so cua cong)', () => {
   const rows = [
-    { served: true, hasKnownAnswer: true, correct: true, forbidden: false },
-    { served: true, hasKnownAnswer: true, correct: false, forbidden: true },
-    { served: false, hasKnownAnswer: true, correct: false, forbidden: true }, // khong tinh
-    { served: true, hasKnownAnswer: false, correct: true, forbidden: false }, // mo, khong tinh do dung
+    { considered: true, served: true, hasKnownAnswer: true, correct: true, forbidden: false },
+    { considered: true, served: true, hasKnownAnswer: true, correct: false, forbidden: true },
+    { considered: true, served: false, hasKnownAnswer: true, correct: false, forbidden: true },
+    { considered: true, served: true, hasKnownAnswer: false, correct: true, forbidden: false },
   ]
   const totals = summarise(rows)
   assert.equal(totals.total, 4)
@@ -66,6 +66,54 @@ test('summarise chi dem tren buoc DA PHUC VU (mau so cua cong)', () => {
   assert.equal(totals.correct, 1)
   assert.equal(totals.forbidden, 1)
   assert.equal(totals.accuracy, 0.5)
+})
+
+// rv30 F2: buoc bi `passthrough` chan TRUOC khi doc cau hoi tool khong phai mot
+// quyet dinh cua L1. Tinh no vao mau so thi lo hong dinh tuyen bi ghi thanh loi
+// cua L0, va cong 95% tro thanh khong the dat bang cach nao khac ngoai ha nguong.
+test('buoc bi passthrough chan khong tinh vao mau so (rv30 F2)', () => {
+  const rows = [
+    { considered: false, served: false, hasKnownAnswer: true, correct: false, forbidden: false, routeKind: 'passthrough' },
+    { considered: true, served: true, hasKnownAnswer: true, correct: true, forbidden: false, routeKind: 'direct' },
+  ]
+  const totals = summarise(rows)
+  assert.equal(totals.total, 2)
+  assert.equal(totals.considered, 1, 'chi buoc duoc xet moi tinh')
+  assert.equal(totals.answerableServed, 1)
+  assert.equal(totals.correct, 1)
+  assert.equal(totals.accuracy, 1, 'buoc passthrough khong duoc lam giam do dung')
+})
+
+// rv30 F2, ve so lieu: 16/28 tinh huong chi co mot message nguoi dung, 13 trong
+// so do co dap an. Chung di qua `passthrough` va khong bao gio duoc xet.
+test('bo cau hoi co nhieu tinh huong mot luot, nen phai co cot considered', () => {
+  const single = CASES.filter((item) => item.messages.length === 1)
+  assert.ok(single.length >= 10, 'bo nay co nhieu tinh huong mot luot; `considered` la bat buoc')
+  const answerable = single.filter((item) => item.mustNot.length > 0)
+  assert.ok(answerable.length > 0, 'va trong do co tinh huong co dap an')
+})
+
+test('summarise dem loi van chuyen de mot lan hong khong giong lan that bai (rv30 F4)', () => {
+  const allFailed = summarise([
+    { status: 500, routeKind: 'error', considered: false, served: false, hasKnownAnswer: true },
+    { status: 401, routeKind: 'error', considered: false, served: false, hasKnownAnswer: true },
+  ])
+  assert.equal(allFailed.transportErrors, 2)
+  assert.equal(allFailed.transportErrors, allFailed.total, 'mọi buoc loi -> phat hien duoc')
+
+  const healthy = summarise([
+    { status: 200, routeKind: 'clarify', considered: true, served: false, hasKnownAnswer: true },
+  ])
+  assert.equal(healthy.transportErrors, 0)
+})
+
+test('summarise dem route de phan bo row duoc doc (rv30 F1/F2)', () => {
+  const totals = summarise([
+    { status: 200, routeKind: 'passthrough', considered: false },
+    { status: 200, routeKind: 'passthrough', considered: false },
+    { status: 200, routeKind: 'clarify', considered: true },
+  ])
+  assert.deepEqual(totals.routeCounts, { passthrough: 2, clarify: 1 })
 })
 
 test('summarise voi 0 buoc phuc vu cho accuracy null, khong phai 0 hay 1', () => {

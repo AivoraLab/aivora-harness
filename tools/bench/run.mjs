@@ -73,14 +73,25 @@ for (const item of CASES) {
   const correct = choice !== null && item.expect.includes(choice)
   const forbidden = choice !== null && item.mustNot.includes(choice)
   const hasKnownAnswer = item.mustNot.length > 0
+  // `considered` = cerebellum co thuc su xet cau hoi chon tool khong. Buoc bi
+  // `passthrough` tra ve TRUOC khi doc cau hoi tool, nen cau tra loi cua L0 cho
+  // buoc do khong duoc dung va khong duoc tinh vao mau so (rv30 F2). Khong co
+  // truong nay thi lo hong dinh tuyen bi ghi thanh loi cua L0.
+  const considered = routeKind !== 'passthrough' && status === 200
 
   rows.push({
     id: item.id,
     label: item.label,
+    // Luu lai dap an dang ky de so hai lan chay: khong co no thi mot lan "tot
+    // hon" khong phan biet duoc voi mot lan bo cau hoi da bi noi long (rv30 F3).
+    expect: item.expect,
+    mustNot: item.mustNot,
+    why: item.why,
     choice,
     confidence,
     routeKind,
     routeReason,
+    considered,
     served,
     correct,
     forbidden,
@@ -103,12 +114,28 @@ const verdict = enforceGate({
 
 console.log('\n=== KET QUA ===')
 console.log(`tong tinh huong          : ${totals.total}`)
+console.log(`duoc xet (khong passthrough): ${totals.considered}`)
 console.log(`phuc vu                  : ${totals.served}`)
 console.log(`  trong do co dap an     : ${totals.answerableServed}`)
 console.log(`  dung                   : ${totals.correct}`)
 console.log(`  chon tool bi cam       : ${totals.forbidden}`)
 console.log(`do dung tren served      : ${totals.accuracy === null ? 'n/a' : `${(totals.accuracy * 100).toFixed(1)}%`}`)
+console.log(`phan bo route            : ${JSON.stringify(totals.routeCounts)}`)
+console.log(`loi van chuyen (non-200) : ${totals.transportErrors}`)
 console.log(`CONG enforce             : ${verdict.pass ? 'DAT' : 'KHONG DAT'} - ${verdict.reason}`)
+
+// rv30 F4: mot lan chay hong het (khoa het han, mat mang) tung cho ra dung chuoi
+// "phuc vu 0, KHONG DAT - mau so qua nho", giong het mot lan chay that bai lanh
+// manh. Neu moi buoc deu loi van chuyen thi dung lai voi ma rieng, truoc khi
+// cong duoc danh gia.
+if (totals.total > 0 && totals.transportErrors === totals.total) {
+  console.error('\nDUNG: ca ' + totals.total + ' buoc deu loi van chuyen (non-200/loi).')
+  console.error('Kiem tra khoa va mang. Day KHONG phai ket qua cua benchmark.')
+  process.exit(3)
+}
+if (totals.transportErrors > 0) {
+  console.error('\nCANH BAO: ' + totals.transportErrors + '/' + totals.total + ' buoc loi van chuyen; ket qua khong day du.')
+}
 
 const jsonIndex = process.argv.indexOf('--json')
 if (jsonIndex > 0 && process.argv[jsonIndex + 1]) {

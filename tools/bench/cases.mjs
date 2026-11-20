@@ -69,16 +69,37 @@ export const CASES = [
 /** Tong hop mot lan do thanh so lieu cua cong (thuan, khong mang). */
 export function summarise(rows) {
   const list = Array.isArray(rows) ? rows : []
+
+  // Chi tinh vao mau so cua cong cac buoc ma cerebellum THUC SU xet cau hoi
+  // chon tool. Buoc bi `passthrough` chan TRUOC khi doc cau hoi tool (transcript
+  // ket thuc bang message cua nguoi dung) khong phai mot quyet dinh cua L1 —
+  // tinh chung vao mau so se bien loi "khong toi duoc L1" thanh loi "L0 chon
+  // sai", va lam cong 95% khong the dat bang cach nao khac ngoai ha nguong.
+  // (rv30 F2: 13/24 tinh huong co dap an roi vao truong hop nay.)
+  const considered = list.filter((row) => row && row.considered === true)
   const served = list.filter((row) => row && row.served === true)
-  const answerable = served.filter((row) => row.hasKnownAnswer === true)
+  const answerable = considered.filter((row) => row.served === true && row.hasKnownAnswer === true)
   const correct = answerable.filter((row) => row.correct === true).length
   const forbidden = answerable.filter((row) => row.forbidden === true).length
+
+  const counts = {}
+  for (const row of list) {
+    const key = row && typeof row.routeKind === 'string' ? row.routeKind : 'unknown'
+    counts[key] = (counts[key] || 0) + 1
+  }
+  const transportErrors = list.filter(
+    (row) => row && (row.status !== 200 || row.routeKind === 'error'),
+  ).length
+
   return {
     total: list.length,
+    considered: considered.length,
     served: served.length,
     answerableServed: answerable.length,
     correct,
     forbidden,
     accuracy: answerable.length === 0 ? null : correct / answerable.length,
+    routeCounts: counts,
+    transportErrors,
   }
 }
