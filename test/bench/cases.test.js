@@ -107,6 +107,50 @@ test('summarise dem loi van chuyen de mot lan hong khong giong lan that bai (rv3
   assert.equal(healthy.transportErrors, 0)
 })
 
+// rv30 R1: test cu dung hai row cung hong o CA HAI dau (status != 200 VA
+// routeKind === 'error'), nen xoa mot nua dieu kien di van xanh. Hai row duoi
+// day tach rieng tung nua, nen moi nua deu phai con.
+test('loi van chuyen bat duoc ca hai nua dieu kien rieng (rv30 R1)', () => {
+  // 200 nhưng van loi (validateAnswers nem / khong co tool call).
+  const httpOkButError = summarise([
+    { status: 200, routeKind: 'error', considered: false, served: false, hasKnownAnswer: true },
+  ])
+  assert.equal(httpOkButError.transportErrors, 1, 'status 200 + route error van la loi')
+
+  // Nem mang: status 0, khong co phan hoi.
+  const networkThrow = summarise([
+    { status: 0, routeKind: 'error', considered: false, served: false, hasKnownAnswer: true },
+  ])
+  assert.equal(networkThrow.transportErrors, 1, 'status 0 van la loi')
+})
+
+// rv30 R2: `considered` tung được gán bằng `served.length` mà không test nào đỏ.
+test('considered dem dung so buoc duoc xet (rv30 R2)', () => {
+  const totals = summarise([
+    { status: 200, routeKind: 'passthrough', considered: false, served: false },
+    { status: 200, routeKind: 'clarify', considered: true, served: false },
+    { status: 200, routeKind: 'direct', considered: true, served: true },
+  ])
+  assert.equal(totals.considered, 2, 'considered phai la 2, khong phai served (1)')
+  assert.equal(totals.served, 1)
+})
+
+// rv30 R4: buoc duoc xet va duoc phuc vu phai duoc GIU, khong bi loc mat.
+test('buoc considered + served khong bao gio bi bo khoi mau so (rv30 R4)', () => {
+  const totals = summarise([
+    { status: 200, routeKind: 'passthrough', considered: false, served: false, hasKnownAnswer: true, correct: false },
+    { status: 200, routeKind: 'direct', considered: true, served: true, hasKnownAnswer: true, correct: true },
+  ])
+  assert.equal(totals.answerableServed, 1)
+  assert.equal(totals.correct, 1)
+  assert.equal(totals.accuracy, 1)
+})
+
+test('considered thieu truong thi KHONG duoc coi la da xet (rv30 R3)', () => {
+  const totals = summarise([{ status: 200, routeKind: 'direct', served: true, hasKnownAnswer: true }])
+  assert.equal(totals.considered, 0, 'thieu considered = chua xet, fail closed')
+})
+
 test('summarise dem route de phan bo row duoc doc (rv30 F1/F2)', () => {
   const totals = summarise([
     { status: 200, routeKind: 'passthrough', considered: false },

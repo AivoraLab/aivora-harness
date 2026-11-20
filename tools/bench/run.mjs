@@ -122,17 +122,18 @@ console.log(`  chon tool bi cam       : ${totals.forbidden}`)
 console.log(`do dung tren served      : ${totals.accuracy === null ? 'n/a' : `${(totals.accuracy * 100).toFixed(1)}%`}`)
 console.log(`phan bo route            : ${JSON.stringify(totals.routeCounts)}`)
 console.log(`loi van chuyen (non-200) : ${totals.transportErrors}`)
-console.log(`CONG enforce             : ${verdict.pass ? 'DAT' : 'KHONG DAT'} - ${verdict.reason}`)
-
 // rv30 F4: mot lan chay hong het (khoa het han, mat mang) tung cho ra dung chuoi
 // "phuc vu 0, KHONG DAT - mau so qua nho", giong het mot lan chay that bai lanh
-// manh. Neu moi buoc deu loi van chuyen thi dung lai voi ma rieng, truoc khi
-// cong duoc danh gia.
+// manh. Kiem truoc khi in dong CONG, de khong ai doc/paste mot dong "CONG NOT
+// MET" cua mot lan chay khong he dien ra (rv30 R5).
 if (totals.total > 0 && totals.transportErrors === totals.total) {
   console.error('\nDUNG: ca ' + totals.total + ' buoc deu loi van chuyen (non-200/loi).')
   console.error('Kiem tra khoa va mang. Day KHONG phai ket qua cua benchmark.')
+  console.error('CONG enforce: bo qua (loi van chuyen), khong danh gia.')
   process.exit(3)
 }
+
+console.log(`CONG enforce             : ${verdict.pass ? 'DAT' : 'KHONG DAT'} - ${verdict.reason}`)
 if (totals.transportErrors > 0) {
   console.error('\nCANH BAO: ' + totals.transportErrors + '/' + totals.total + ' buoc loi van chuyen; ket qua khong day du.')
 }
