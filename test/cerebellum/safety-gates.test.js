@@ -137,6 +137,19 @@ test('"none" khong bao gio sinh ra mot tool-call that', () => {
   assert.equal(route.toolCall, null)
 })
 
+// rv28 N1: cong ABSTAIN la phong thu chieu sau — `pickRawToolCall` da tra null
+// cho `none` o duong thuong, nen tat cong di thi khong test nao do. No chi co
+// tac dung khi host CO mot tool that ten `none` (DSH hien khong co, va
+// compile.js chi lay tool tu SAFE_TOOL_PREFERENCE). Test nay khoa dung ca do.
+test('host co tool that ten "none": chon none van la ABSTAIN, khong goi tool do', () => {
+  const view = { toolNames: ['none', 'read'], messageCount: 2 }
+  const summary = { classes: ['other'], counts: { other: 1 }, hasRunCode: false, hasPtc: false }
+  const route = routeDecision(answersFlat('none', 0.99), view, summary)
+  assert.equal(route.kind, 'clarify')
+  assert.match(route.reason, /ABSTAIN/)
+  assert.equal(route.toolCall, null)
+})
+
 // ----------------------------------- (c) chong lap kieu AGH, khong blanket
 
 function msg(role, content) {

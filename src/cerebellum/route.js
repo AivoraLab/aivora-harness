@@ -111,13 +111,16 @@ export const ENFORCE_GATE = Object.freeze({
 export function enforceGate(measurement) {
   // Doc trong try: mot getter nem loi khong duoc lam cong nem — cong nem la
   // cong "khong biet", ma "khong biet" thi khong duoc coi la dat.
-  let source
+  let rawServed
+  let rawCorrect
+  let rawForbidden
+  let rawLeak
   try {
-    source = isPlainObject(measurement) ? measurement : {}
-    var rawServed = source.served
-    var rawCorrect = source.correct
-    var rawForbidden = source.forbidden
-    var rawLeak = source.shadowLeak === true
+    const source = isPlainObject(measurement) ? measurement : {}
+    rawServed = source.served
+    rawCorrect = source.correct
+    rawForbidden = source.forbidden
+    rawLeak = source.shadowLeak === true
   } catch {
     return { pass: false, reason: 'so lieu do khong doc duoc', accuracy: null }
   }
