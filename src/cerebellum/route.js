@@ -731,10 +731,32 @@ export function routeDecision(answers, view, summary) {
     return decision('direct', REASONS.direct, toolCall)
   } catch (error) {
     // Loi noi bo KHONG duoc giong mot clarify binh thuong. Truoc day cho nay
-    // la `catch {}` khong bat bien, nen mot ReferenceError bien thanh `clarify`
-    // va moi buoc bi chan im lang — da xay ra that voi `callKeyOf` (issue #25).
-    // Van tra `clarify` de khong giet ca turn, nhung reason phai mang ma loi.
-    const detail = String(error?.message ?? error).slice(0, 200)
-    return decision('clarify', `${INTERNAL_ERROR_PREFIX} ${detail}`)
+    // la `catch {}` khong bat bien, nen mot loi noi bo tro thanh `clarify` ma
+    // khong ai phan biet duoc.
+    //
+    // Van tra `clarify` de khong giet ca turn (agent loop khong retry). Nhung
+    // viec GOI LOI o day khong duoc tu nem: mot object loi doc ac (getter
+    // `message` nem, `toString` nem) se lam chinh khoi catch nem tiep, va the
+    // la ta doi mot `clarify` lay mot exception — te hon truoc. Doc trong mot
+    // try long, va bo qua moi thu khong doc duoc.
+    return decision('clarify', `${INTERNAL_ERROR_PREFIX} ${safeErrorMessage(error)}`)
   }
+}
+
+/**
+ * Mo ta mot gia tri da nem, khong bao gio nem.
+ *
+ * Cat 200 KY TU (khong phai byte) de log khong bi day boi mot thong diep khong
+ * lo; 200 la du de doc ra loi that.
+ */
+function safeErrorMessage(error) {
+  let detail = ''
+  try {
+    const raw = error?.message ?? error
+    detail = String(raw)
+  } catch {
+    // Getter `message` nem, hoac `toString` nem: khong con cach doc nao khac.
+    detail = '<khong doc duoc loi>'
+  }
+  return detail.slice(0, 200)
 }
