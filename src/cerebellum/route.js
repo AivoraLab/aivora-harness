@@ -182,6 +182,20 @@ export const REASONS = {
   toolDisabled: 'TOOL_DISABLED: tool da invalid lien tiep du so lan trong luot',
 }
 
+/**
+ * Ma mo dau cho mot loi NOI BO bat duoc trong `routeDecision`.
+ *
+ * Vi sao can: `catch` tung nuot loi that. Mot lan `hashCallKey` goi `callKeyOf`
+ * ma thieu import — `ReferenceError` bi bien thanh mot `clarify` hop le, nen MOI
+ * buoc bi chan im lang trong khi toan bo test van xanh. Chi chay voi L0 that
+ * moi lo ra.
+ *
+ * Khong doi hanh vi: van tra `clarify` (mot middleware nem se giet ca turn, va
+ * agent loop khong retry). Chi doi REASON, de loi hien ra trong log va trong
+ * test thay vi tron lan voi mot quyet dinh binh thuong.
+ */
+export const INTERNAL_ERROR_PREFIX = 'INTERNAL_ERROR:'
+
 const TURN_END_VALUES = new Set([
   'end',
   'ended',
@@ -715,9 +729,48 @@ export function routeDecision(answers, view, summary) {
     if (gate !== null) return gate
 
     return decision('direct', REASONS.direct, toolCall)
-  } catch {
-    // Khong con tool-call mac dinh: khong co cau tra loi chon tool thi khong
-    // duoc phep doan mot tool.
-    return decision('clarify', REASONS.clarify)
+  } catch (error) {
+    // Loi noi bo KHONG duoc giong mot clarify binh thuong. Truoc day cho nay
+    // la `catch {}` khong bat bien, nen mot loi noi bo tro thanh `clarify` ma
+    // khong ai phan biet duoc.
+    //
+    // Van tra `clarify` de khong giet ca turn (agent loop khong retry). Nhung
+    // viec GOI LOI o day khong duoc tu nem: mot object loi doc ac (getter
+    // `message` nem, `toString` nem) se lam chinh khoi catch nem tiep, va the
+    // la ta doi mot `clarify` lay mot exception — te hon truoc. Doc trong mot
+    // try long, va bo qua moi thu khong doc duoc.
+    return decision('clarify', `${INTERNAL_ERROR_PREFIX} ${safeErrorMessage(error)}`)
   }
+}
+
+/**
+ * Mo ta mot gia tri da nem, khong bao gio nem.
+ *
+ * Cat 200 KY TU (khong phai byte) de log khong bi day boi mot thong diep khong
+ * lo; 200 la du de doc ra loi that.
+ *
+ * Sentinel: khi khong doc duoc gi, tra ve mot chuoi ma mot message THAT khong
+ * the tao ra duoc, vi no chua so thu tu do CHINH module nay tang — va chuoi
+ * sentinel phai NGAN HON 200 de khong bi `slice` cat mat so do (ban dau toi de
+ * no dai hon, nen mot message chep lai nguyen van van trung). Ban dau toi dung
+ * '<khong doc duoc loi>', ma mot `new Error('<khong doc duoc loi>')` that cho
+ * ra reason y het (rv31 F6).
+ */
+let unreadableSeq = 0
+
+function unreadableMarker() {
+  unreadableSeq += 1
+  return `[[unreadable#${unreadableSeq}]]`
+}
+
+function safeErrorMessage(error) {
+  let detail = ''
+  try {
+    const raw = error?.message ?? error
+    detail = String(raw)
+  } catch {
+    // Getter `message` nem, hoac `toString` nem: khong con cach doc nao khac.
+    return unreadableMarker()
+  }
+  return detail.slice(0, 200)
 }
