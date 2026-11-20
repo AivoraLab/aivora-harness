@@ -41,10 +41,18 @@ export const TOOL_DESCRIPTIONS = Object.freeze({
   web_fetch: 'Fetch the content of one specific URL.',
 })
 
-/** Ten hien thi khi tool khong co mo ta rieng. */
-function describeTool(name) {
-  const known = TOOL_DESCRIPTIONS[name]
-  if (typeof known === 'string' && known.trim() !== '') return known
+/**
+ * Mo ta cho mot lua chon.
+ *
+ * Thu tu: mo ta da co (dang wire) -> bang TOOL_DESCRIPTIONS -> ten tu tao.
+ * `hasOwn` de ten nhu `constructor`/`toString` khong lay trung prototype.
+ */
+function describeTool(name, existing) {
+  if (typeof existing === 'string' && existing.trim() !== '') return existing
+  if (Object.hasOwn(TOOL_DESCRIPTIONS, name)) {
+    const known = TOOL_DESCRIPTIONS[name]
+    if (typeof known === 'string' && known.trim() !== '') return known
+  }
   return `Run the ${name} tool.`
 }
 
@@ -96,8 +104,15 @@ function criteriaOf(question) {
 /**
  * Mot cau hoi noi bo -> mot cau hoi wire.
  *
- * Co `criteria` mang khong rong -> `choice` voi criteria la object.
+ * Co `criteria` mang chuoi khong rong -> `choice` voi criteria la object.
  * Khong co -> `score` voi criteria la mang mo ta muc.
+ *
+ * IDEMPOTENT cho ca `choice` lan `score`: goi lai tren cau da o dang wire phai
+ * tra ve y nguyen. Ban dau chi dung cho `choice`; voi `score`, lan goi thu hai
+ * doc `criteria: ['no','unclear','yes']` nhu ten lua chon va bien no thanh
+ * `choice` cua cac "tool" ten `no`/`unclear`/`yes`. Loi nay KHONG gay loi —
+ * L0 van tra 200 — nen no la loai hong ngam: sai ma im lang.
+ * (rv26 bat duoc khi review PR #26.)
  *
  * `id` va `text` KHONG duoc gui: L0 nhan khoa o lop `questions`, va doc noi
  * dung tu `instructions`. Gui `id` thua chi lam nhieu payload.
@@ -107,25 +122,76 @@ function criteriaOf(question) {
  */
 export function toWireQuestion(question) {
   const instructions = textOf(question)
-  const names = criteriaOf(question)
 
-  if (names.length > 0) {
-    const criteria = {}
-    for (const name of names) criteria[name] = describeTool(name)
-    const wire = { type: 'choice', instructions, criteria }
-    // OpenAPI: 1..255 khoa. Vượt 255 thì cắt — giữ nguyện vọng "không bao giờ
-    // gửi payload L0 từ chối được", nhưng không im lặng: người gọi đọc được
-    // trong code là có giới hạn.
-    const keys = Object.keys(criteria)
-    if (keys.length > 255) {
-      const kept = {}
-      for (const key of keys.slice(0, 255)) kept[key] = criteria[key]
-      wire.criteria = kept
+  // Cau da o dang wire thi tra ve y nguyen. Day la dieu kien de ham nay
+  // idempotent: khong co no, mot cau `score` o lan goi thu hai bi doc
+  // `criteria: ['no','unclear','yes']` nhu ten lua chon va thanh `choice`.
+  if (isPlainObject(question) && WIRE_TYPES.includes(question.type)) {
+    const typed = question.type
+    if (typed === 'choice') {
+      const criteria = isPlainObject(question.criteria) ? question.criteria : {}
+      const names = Object.keys(criteria)
+      if (names.length > 0) {
+        // Giu mo ta da co; chi bo sung ten chua co mo ta.
+        const filled = {}
+        for (const name of names) {
+          const description = describeTool(name, criteria[name])
+          Object.defineProperty(filled, name, {
+            value: description,
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          })
+        }
+        return { type: 'choice', instructions, criteria: truncateCriteria(filled) }
+      }
+      return { type: 'score', instructions, criteria: [...SCORE_LEVELS] }
     }
+    // score / noul / box: giu type, giu criteria mang neu co.
+    const wire = { type: typed, instructions }
+    if (Array.isArray(question.criteria)) wire.criteria = [...question.criteria]
+    else if (typed === 'score') wire.criteria = [...SCORE_LEVELS]
     return wire
   }
 
+  const names = criteriaOf(question)
+
+  if (names.length > 0) {
+    const criteria = buildCriteria(names)
+    return { type: 'choice', instructions, criteria: truncateCriteria(criteria) }
+  }
+
   return { type: 'score', instructions, criteria: [...SCORE_LEVELS] }
+}
+
+/** OpenAPI: `choice.criteria` toi da 255 khoa. */
+function truncateCriteria(criteria) {
+  const keys = Object.keys(criteria)
+  if (keys.length <= 255) return criteria
+  const kept = {}
+  for (const key of keys.slice(0, 255)) kept[key] = criteria[key]
+  return kept
+}
+
+/**
+ * Dung object `{ten: mo ta}` cho criteria cua cau `choice`.
+ *
+ * Ghi tung khoa bang `Object.defineProperty` de ten `__proto__` van tao ra khoa
+ * that (gán `obj['__proto__'] = x` tren object thuong chi doi prototype, khong
+ * tao khoa), ma van giu object thuong cho moi ten khac — `deepEqual` va
+ * `JSON.stringify` khong phai biet gi ve prototype null.
+ */
+function buildCriteria(names) {
+  const criteria = {}
+  for (const name of names) {
+    Object.defineProperty(criteria, name, {
+      value: describeTool(name),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    })
+  }
+  return criteria
 }
 
 /**

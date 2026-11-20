@@ -102,6 +102,50 @@ test('khi danh sach tool rong, khong co cau choice nao', () => {
   assert.ok(types.every((type) => type === 'score'))
 })
 
+// Hoi quy tu review rv26 tren PR #26: ham moi idempotent cho `choice` nhung
+// KHONG cho `score`. Goi lan hai tren mot cau score doc `criteria:
+// ['no','unclear','yes']` nhu ten lua chon va bien no thanh `choice` cua cac
+// "tool" ten `no`/`unclear`/`yes`. L0 van tra 200 nen day la hong ngam.
+test('toWireQuestion idempotent ca cho score (rv26)', () => {
+  const internal = { id: 'q-1', text: 'co phai buoc dau khong?' }
+  const once = toWireQuestion(internal)
+  const twice = toWireQuestion(once)
+  const thrice = toWireQuestion(twice)
+
+  assert.equal(once.type, 'score')
+  assert.equal(twice.type, 'score', 'lan hai khong duoc bien score thanh choice')
+  assert.equal(thrice.type, 'score')
+  assert.deepEqual(twice, once)
+  assert.deepEqual(thrice, once)
+})
+
+test('toWireQuestion idempotent cho choice sau khi da co mo ta (rv26)', () => {
+  const once = toWireQuestion({ id: 't', text: 'chon tool', criteria: ['read', 'grep'] })
+  const twice = toWireQuestion(once)
+  assert.equal(twice.type, 'choice')
+  assert.deepEqual(twice, once, 'khong duoc doi mo ta da co')
+  assert.equal(twice.criteria.read, once.criteria.read)
+})
+
+// Hoi quy rv26: `criteria['__proto__'] = ...` tren object thuong bi dot di,
+// cho ra `{}` — payload khong gui duoc (OpenAPI minProperties: 1).
+test('ten tool la __proto__ van sinh khoa that va khong o nhiem prototype (rv26)', () => {
+  const wire = toWireQuestion({ id: 'p', text: 't', criteria: ['__proto__', 'read'] })
+  assert.equal(wire.type, 'choice')
+  assert.deepEqual(Object.keys(wire.criteria).sort(), ['__proto__', 'read'])
+  assert.equal(Object.prototype.hasOwnProperty.call(wire.criteria, '__proto__'), true)
+  // Object.prototype khong bi ban.
+  assert.deepEqual(Object.keys({}), [])
+  assert.equal({}.polluted, undefined)
+})
+
+test('ten tool trung prototype (constructor/toString) khong lay mo ta cua Object', () => {
+  const wire = toWireQuestion({ id: 'x', text: 't', criteria: ['constructor'] })
+  assert.equal(wire.type, 'choice')
+  assert.equal(typeof wire.criteria.constructor, 'string')
+  assert.ok(!wire.criteria.constructor.includes('native code'))
+})
+
 test('toWireQuestions giu thu tu va danh khoa theo chi so "0".."n"', () => {
   const { compiled } = questionsFor(oneUserMessage, READ_TOOLS)
   const wire = toWireQuestions(compiled)
