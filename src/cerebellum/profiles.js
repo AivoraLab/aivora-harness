@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 /**
  * Bang phan loai tool cho cerebellum.
  *
@@ -85,4 +87,40 @@ export function toolSummary(names) {
 
   classes.sort()
   return { classes, counts, hasRunCode, hasPtc: hasRunCode }
+}
+
+/** JSON chuan hoa thu tu khoa, de {a:1,b:2} va {b:2,a:1} la mot. */
+function stableArgs(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return JSON.stringify(value) ?? 'null'
+  }
+  const keys = Object.keys(value).sort()
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableArgs(value[key])}`).join(',')}}`
+}
+
+/**
+ * Hash cua (ten tool, tham so).
+ *
+ * MOT cho duy nhat dung cong thuc nay: `view.js` ghi `callKey` vao lich su goi
+ * tool, `route.js` tinh cung hash de dem so lan lap. Hai noi lech nhau thi cong
+ * lap khong bao gio khop va tro thanh code chet — mot loi im lang, chi lo ra
+ * khi co nguoi quen dieu tra vi sao cong lap khong hanh dong.
+ *
+ * Tra hash chu KHONG tra tham so: view di vao `state` gui L0 va vao log, nen
+ * giu tham so nguyen van se ro ri noi dung tool (`content` cua edit, URL co
+ * token). `test/cerebellum/tool-arguments.test.js` da khoa rang buoc do.
+ */
+export function callKeyOf(name, rawArguments) {
+  let parsed = rawArguments
+  if (typeof rawArguments === 'string') {
+    try {
+      parsed = JSON.parse(rawArguments)
+    } catch {
+      parsed = rawArguments
+    }
+  }
+  return createHash('sha256')
+    .update(`${String(name)}\u0000${stableArgs(parsed)}`)
+    .digest('hex')
+    .slice(0, 16)
 }

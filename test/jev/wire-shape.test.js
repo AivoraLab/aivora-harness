@@ -39,8 +39,9 @@ test('cau hoi chon tool mang type=choice va criteria la OBJECT', () => {
   assert.equal(first.type, 'choice')
   assert.equal(typeof first.criteria, 'object')
   assert.equal(Array.isArray(first.criteria), false, 'criteria cua choice khong duoc la mang')
-  // Moi ten tool trong criteria phai la mot khoa cua object.
-  assert.deepEqual(Object.keys(first.criteria).sort(), ['glob', 'grep', 'read'])
+  // Moi ten tool trong criteria phai la mot khoa cua object, cong `none` la
+  // lua chon abstain cua issue #25 (luon o cuoi).
+  assert.deepEqual(Object.keys(first.criteria).sort(), ['glob', 'grep', 'none', 'read'])
 })
 
 test('moi criteria cua choice la object khong rong, 1..255 khoa', () => {

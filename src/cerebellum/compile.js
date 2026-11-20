@@ -189,7 +189,19 @@ function toolChoiceCriteria(toolNames) {
 }
 
 /**
- * The tool-choice question. Its id is stable and it always sits at index 0:
+ * Lua chon "khong dung tool nao".
+ *
+ * AGH cho Jev chon tra loi thay vi goi tool. Neu criteria chi co ten tool thi
+ * L0 buoc phai chon mot tool ke ca khi dung ra khong nen lam gi — do la
+ * khong the abstain, va la mot trong bon kieu sai do duoc o issue #25.
+ *
+ * `none` khong bao gio thanh tool-call: `route.js` chan no truoc khi tra
+ * `direct`.
+ */
+export const ABSTAIN_OPTION = 'none'
+
+/**
+ * Cau hoi chon tool. Its id is stable and it always sits at index 0:
  * route.js reads its answer as `answers["0"]`, because validate.js keys
  * answers by the array index, not by the question id.
  */
@@ -197,7 +209,7 @@ function toolChoiceQuestion(criteria) {
   return {
     id: TOOL_CHOICE_ID,
     text: `Which tool should run next? Choose exactly one of: ${criteria.join(', ')}.`,
-    criteria,
+    criteria: [...criteria, ABSTAIN_OPTION],
   }
 }
 

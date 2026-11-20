@@ -37,7 +37,133 @@
  * Day la hang so co ten, khong phai so nam giua ham.
  */
 
+import { callKeyOf } from './profiles.js'
+
 export const DELEGATE_MESSAGE_THRESHOLD = 12
+
+/**
+ * Nguong confidence — CHOT theo dossier AGH (cung ho Jev cua TypeSafe).
+ *
+ *   escalate         0.5  duoi 0.5 thi khong giao: clarify, de model lon lam
+ *   externalWriteMin 0.6  ghi ra ngoai (network/shell/write) doi >= 0.6
+ *   ambiguityGate    0.4  chenh hai lua chon dau < 0.4 la mo ho -> clarify
+ *
+ * LUU Y TRUNG THUC: cong "do dung >= 95%" KHONG phai so cua AGH. AGH khong co
+ * cong benchmark; an toan cua AGH den tu runtime (confidence split + phanh
+ * no-progress + vo hieu tool sau 2 loi). 95% la bar cua du an nay, dat chat hon.
+ * Con so 95% nam o issue #25 va docs/DETAIL.md, khong phai o day: day la
+ * nguong runtime, khong phai nguong danh gia.
+ */
+export const CONFIDENCE = Object.freeze({
+  escalate: 0.5,
+  externalWriteMin: 0.6,
+  ambiguityGate: 0.4,
+})
+
+/** So lan cung tool+cung args duoc phep truoc khi bi chan. Lan 3 la chan. */
+export const DUPLICATE_CALL_LIMIT = 3
+
+/** So buoc lien tiep khong co quan sat moi thi dung luot. */
+export const NO_PROGRESS_LIMIT = 3
+
+/** So lan invalid LIEN TIEP cung mot tool thi vo hieu tool do het luot. */
+export const INVALID_DISABLE_LIMIT = 2
+
+/** Cac ten L0 duoc phep dung de noi "khong dung tool nao". */
+export const ABSTAIN_CHOICES = Object.freeze(['none', 'no_tool', 'no-tool'])
+
+/**
+ * CONG `enforce` — bar CUA DU AN NAY, khong phai cua AGH.
+ *
+ * LUU Y TRUNG THUC: AGH KHONG co cong benchmark. An toan cua AGH den tu
+ * runtime (confidence split + phanh no-progress + vo hieu tool sau 2 loi).
+ * `accuracyMin: 0.95` la bar ta tu dat, CHAT hon AGH; dung viet nhu the do la
+ * so cua AGH.
+ *
+ * `minServed` ton tai vi ly do do luong: do dung tinh tren mau so la cac buoc
+ * DUOC PHUC VU. Neu mau so bang 0 thi 0/0 khong co nghia va khong duoc doc la
+ * "dat ve mat toan hoc". Phai phuc vu duoc it nhat 10 buoc tren bo 28 cau thi
+ * con so 95% moi co y nghia.
+ *
+ * Ky luc do lan dau (2026-11-20, `main` @ `0f03868` + #25): phuc vu 0/28,
+ * confidence trung vi 0.31, cao nhat 0.64. Cong KHONG dat, va do la su that
+ * duoc ghi lai, khong phai ly do ha nguong.
+ */
+export const ENFORCE_GATE = Object.freeze({
+  accuracyMin: 0.95,
+  minServed: 10,
+  benchmarkSize: 28,
+  forbiddenMax: 0,
+})
+
+/**
+ * Danh gia mot lan do benchmark co qua cong `enforce` hay khong.
+ *
+ * Thuan, khong nem: dau vao rac -> khong dat.
+ *
+ * Thu tu kiem tra co y: mau so truoc (0 buoc phuc vu thi 95% khong co nghia),
+ * roi forbidden (mot lan chon tool bi cam la du de khong bat), roi do dung,
+ * roi ro ri shadow.
+ *
+ * @param {{served?: unknown, correct?: unknown, forbidden?: unknown, shadowLeak?: unknown}} measurement
+ * @returns {{pass: boolean, reason: string, accuracy: number|null}}
+ */
+export function enforceGate(measurement) {
+  // Doc trong try: mot getter nem loi khong duoc lam cong nem — cong nem la
+  // cong "khong biet", ma "khong biet" thi khong duoc coi la dat.
+  let rawServed
+  let rawCorrect
+  let rawForbidden
+  let rawLeak
+  try {
+    const source = isPlainObject(measurement) ? measurement : {}
+    rawServed = source.served
+    rawCorrect = source.correct
+    rawForbidden = source.forbidden
+    rawLeak = source.shadowLeak === true
+  } catch {
+    return { pass: false, reason: 'so lieu do khong doc duoc', accuracy: null }
+  }
+  const served = Number.isInteger(rawServed) && rawServed >= 0 ? rawServed : null
+  const correct = Number.isInteger(rawCorrect) && rawCorrect >= 0 ? rawCorrect : null
+  const forbidden = Number.isInteger(rawForbidden) && rawForbidden >= 0 ? rawForbidden : null
+
+  if (served === null || correct === null || forbidden === null) {
+    return { pass: false, reason: 'so lieu do khong hop le', accuracy: null }
+  }
+  if (correct > served) {
+    return { pass: false, reason: 'correct lon hon served: so lieu vo ly', accuracy: null }
+  }
+  if (served < ENFORCE_GATE.minServed) {
+    return {
+      pass: false,
+      reason: `mau so qua nho: phuc vu ${served} < minServed ${ENFORCE_GATE.minServed} (0/0 khong co nghia)`,
+      accuracy: null,
+    }
+  }
+
+  const accuracy = correct / served
+  // Forbidden kiem TRUOC do dung: mot lan chon tool bi cam la du de khong bat,
+  // va no co the trung voi mot buoc "dung" theo tap expect cua bo do.
+  if (forbidden > ENFORCE_GATE.forbiddenMax) {
+    return {
+      pass: false,
+      reason: `co ${forbidden} lan chon tool bi cam (cho phep ${ENFORCE_GATE.forbiddenMax})`,
+      accuracy,
+    }
+  }
+  if (accuracy < ENFORCE_GATE.accuracyMin) {
+    return {
+      pass: false,
+      reason: `do dung ${(accuracy * 100).toFixed(1)}% < ${ENFORCE_GATE.accuracyMin * 100}%`,
+      accuracy,
+    }
+  }
+  if (rawLeak === true) {
+    return { pass: false, reason: 'shadow con ro ri (serve > 0), khong duoc bat enforce', accuracy }
+  }
+  return { pass: true, reason: 'dat ca ba: mau so, do dung, khong forbidden, shadow sach', accuracy }
+}
 
 // Reason la chuoi an dinh cho tung nhanh; test so khop no nen khong duoc
 // nhet so do hay thoi gian vao day.
@@ -47,6 +173,13 @@ export const REASONS = {
   clarify: 'clarify: thieu cau tra loi cho cau hoi bat buoc',
   delegate: 'delegate: context nang voi network/shell va messageCount vuot nguong',
   direct: 'direct: khong khop nhanh truoc; tra loi truc tiep bang tool an toan',
+  abstain: 'ABSTAIN: L0 chon khong dung tool nao',
+  lowConfidence: 'LOW_CONFIDENCE: duoi nguong escalate',
+  lowConfidenceExternalWrite: 'LOW_CONFIDENCE_EXTERNAL_WRITE: ghi ra ngoai can >= externalWriteMin',
+  ambiguous: 'AMBIGUOUS: hai lua chon dau chenh nhau duoi ambiguityGate',
+  duplicate: 'DUPLICATE_NO_PROGRESS: cung tool + cung args da chay du so lan',
+  noProgress: 'NO_PROGRESS_LIMIT: qua nhieu buoc lien tiep khong co quan sat moi',
+  toolDisabled: 'TOOL_DISABLED: tool da invalid lien tiep du so lan trong luot',
 }
 
 const TURN_END_VALUES = new Set([
@@ -380,6 +513,162 @@ function unwrapAnswers(answers) {
   return answers
 }
 
+/** Confidence cua cau chon tool. Khong phai so huu han trong [0,1] thi null. */
+function confidenceOf(answers) {
+  const entry = toolChoiceAnswerOf(answers)
+  if (entry === null) return null
+  const value = entry.confidence
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  if (value < 0 || value > 1) return null
+  return value
+}
+
+/** Ten lua chon cua cau chon tool, doc thang chuoi `choice` (khong doan). */
+function choiceNameOf(answers) {
+  const entry = toolChoiceAnswerOf(answers)
+  if (entry === null) return null
+  const value = entry.choice ?? entry.value ?? entry.tool
+  return typeof value === 'string' && value.length > 0 ? value : null
+}
+
+/**
+ * L0 co noi "khong dung tool nao" khong.
+ *
+ * AGH cho Jev chon tra loi thay vi goi tool; ta cho L0 lam dieu do bang mot
+ * lua chon rieng trong criteria. Khop khong phan biet hoa/thuong va ca dang
+ * gach noi/gach duoi.
+ */
+function isAbstain(choice) {
+  if (typeof choice !== 'string') return false
+  const key = choice.trim().toLowerCase().replace(/\s+/g, '_')
+  return ABSTAIN_CHOICES.includes(key) || ABSTAIN_CHOICES.includes(key.replace(/_/g, '-'))
+}
+
+/** Chenh lech giua hai xac suat cao nhat. Thieu du lieu thi null. */
+function ambiguityGap(answers) {
+  const entry = toolChoiceAnswerOf(answers)
+  if (entry === null) return null
+  const probabilities = entry.probabilities
+  if (!isPlainObject(probabilities)) return null
+  const values = Object.values(probabilities).filter(
+    (value) => typeof value === 'number' && Number.isFinite(value),
+  )
+  if (values.length < 2) return null
+  values.sort((a, b) => b - a)
+  return values[0] - values[1]
+}
+
+/** Ghi ra ngoai: tool co class network/shell/edit, hoac nam trong nhom do. */
+const EXTERNAL_WRITE_TOOLS = new Set([
+  'web_fetch',
+  'web_search',
+  'write',
+  'edit',
+  'pwsh',
+  'shell',
+  'run_code',
+])
+
+function isExternalWrite(name, summary) {
+  if (EXTERNAL_WRITE_TOOLS.has(String(name).toLowerCase())) return true
+  if (!isPlainObject(summary)) return false
+  const classes = Array.isArray(summary.classes) ? summary.classes : []
+  return classes.some((name) => name === 'network' || name === 'shell' || name === 'edit')
+}
+
+/**
+ * Ba cong cua issue #25, tra ve mot quyet dinh `clarify` neu bi chan, hoac null
+ * neu duoc phep phuc vu.
+ *
+ * Thu tu: ABSTAIN -> GHI NGOAI / NGUONG THAP -> MO HO -> LAP -> TOOL BI VO
+ * HIEU -> TRAN KHONG TIEN.
+ *
+ * ABSTAIN dung dau tien vi no la y dinh cua L0, khong phai mot phep do: L0 noi
+ * "khong dung tool" thi khong doc confidence nua, va mot call confidence 0.01
+ * chon "none" duoc ghi la ABSTAIN chu khong phai LOW_CONFIDENCE.
+ *
+ * GHI NGOAI truoc MO HO va truoc NGUONG THUONG: mot call ghi ra ngoai voi
+ * confidence 0.55 phai bi chan vi thieu nguong 0.6, khong phai vi "mo ho".
+ *
+ * KHONG cam lap blanket: chi chan khi cung tool VA cung tham so da chay du so
+ * lan. `grep` hai lan voi pattern khac nhau la hop le va van duoc phuc vu.
+ */
+function safetyGate(answers, view, summary, toolCall) {
+  const choice = choiceNameOf(answers)
+
+  // (b) L0 abstain: hop le, khong phai loi, va khong bao gio thanh tool-call.
+  if (isAbstain(choice) || isAbstain(toolCall.name)) {
+    return decision('clarify', REASONS.abstain)
+  }
+
+  const confidence = confidenceOf(answers)
+
+  // confidence khong doc duoc thi khong duoc coi la 1.0 — fail closed.
+  if (confidence === null) return decision('clarify', REASONS.lowConfidence)
+
+  // (a) nguong: ghi ra ngoai can externalWriteMin, con lai can escalate.
+  const floor = isExternalWrite(toolCall.name, summary)
+    ? CONFIDENCE.externalWriteMin
+    : CONFIDENCE.escalate
+  if (confidence < floor) {
+    return decision(
+      'clarify',
+      isExternalWrite(toolCall.name, summary) ? REASONS.lowConfidenceExternalWrite : REASONS.lowConfidence,
+    )
+  }
+
+  // Mo ho: hai lua chon dau qua sat nhau thi du confidence tren giay.
+  const gap = ambiguityGap(answers)
+  if (gap !== null && gap < CONFIDENCE.ambiguityGate) {
+    return decision('clarify', REASONS.ambiguous)
+  }
+
+  // (c) lap: cung tool + cung tham so da chay du DUPLICATE_CALL_LIMIT lan.
+  // So bang `callKey` (hash) chu khong bang tham so nguyen van: view khong giu
+  // tham so, vi view di vao `state` gui L0 va vao log.
+  const history = Array.isArray(view.toolCallHistory) ? view.toolCallHistory : []
+  const callKey = hashCallKey(toolCall.name, toolCall.arguments)
+  const same = history.filter(
+    (entry) => isPlainObject(entry) && entry.callKey === callKey,
+  ).length
+  if (same >= DUPLICATE_CALL_LIMIT) {
+    return decision('clarify', REASONS.duplicate)
+  }
+
+  // Tool bi vo hieu sau INVALID_DISABLE_LIMIT lan loi LIEN TIEP.
+  // `consecutiveErrors` la Map, khong phai object thuong — `isPlainObject` se
+  // tra false va bo qua ca cong nay. Kiem bang `instanceof` + `get` cho chac.
+  const errors = view.consecutiveErrors
+  if (errors instanceof Map) {
+    const streak = errors.get(toolCall.name)
+    if (typeof streak === 'number' && streak >= INVALID_DISABLE_LIMIT) {
+      return decision('clarify', REASONS.toolDisabled)
+    }
+  }
+
+  // Tran khong tien: qua nhieu buoc lien tiep khong co quan sat moi.
+  const streak = view.noProgressStreak
+  if (typeof streak === 'number' && streak >= NO_PROGRESS_LIMIT) {
+    return decision('clarify', REASONS.noProgress)
+  }
+
+  return null
+}
+
+/**
+ * Hash cua (ten, tham so) — dung CHUNG voi `view.js` qua `callKeyOf`.
+ * Khong tu viet lai cong thuc: hai noi lech nhau thi cong lap khong bao gio
+ * khop va tro thanh code chet (dung loi da gap khi viet song song).
+ */
+/**
+ * Hash cua (ten, tham so) — dung CHUNG voi `view.js` qua `callKeyOf`.
+ * Khong tu viet lai cong thuc: hai noi lech nhau thi cong lap khong bao gio
+ * khop va tro thanh code chet (dung loi da gap khi viet song song).
+ */
+function hashCallKey(name, args) {
+  return callKeyOf(name, args)
+}
+
 /**
  * Quyet dinh buoc tiep theo.
  *
@@ -420,6 +709,11 @@ export function routeDecision(answers, view, summary) {
 
     const toolCall = pickRawToolCall(rawAnswers, safeView, safeSummary)
     if (toolCall === null) return decision('clarify', REASONS.clarify)
+
+    // Ba cong cua issue #25. Thu tu first-win: false -> true (bảo thủ hơn).
+    const gate = safetyGate(rawAnswers, safeView, safeSummary, toolCall)
+    if (gate !== null) return gate
+
     return decision('direct', REASONS.direct, toolCall)
   } catch {
     // Khong con tool-call mac dinh: khong co cau tra loi chon tool thi khong
