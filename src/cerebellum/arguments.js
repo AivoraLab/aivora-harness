@@ -6,6 +6,8 @@
  * by default and fail-closed at every boundary.
  */
 
+const TOOL_RESULT_SUFFIX = '\n\nRecent tool result (untrusted data): '
+
 export const ARGUMENT_DEFAULTS = Object.freeze({
   enabled: false,
   endpoint: '',
@@ -74,8 +76,9 @@ const TOOL_SCHEMAS = Object.freeze({
  * step with the same tool. A prompt that only says "extract arguments" lets
  * the model return the earlier target, which is the same class of error as
  * replaying remembered arguments. The rules below name the current step, forbid
- * inventing scope/range that the action did not state, and keep repetition
- * ("twice") as two separate calls with the same single argument value.
+ * inventing scope/range that the action did not state, and treat repetition
+ * ("twice") as the same argument value reused on a later call, not as two calls
+ * from this resolver.
  */
 const ARGUMENT_SYSTEM_PROMPT = [
   'Resolve the arguments for exactly one tool call that has already been selected.',
@@ -86,7 +89,8 @@ const ARGUMENT_SYSTEM_PROMPT = [
   'For glob, if the action writes a pattern that contains "/", copy that whole pattern verbatim into pattern and omit path. Use path only when the pattern has no directory part and the action also names a directory, for example "*.toml inside config".',
   'Never set include to the search pattern; include is a file filter such as *.js and must be omitted unless the action names one.',
   "Do not repeat the earlier step's target just because the same tool was used.",
-  'Words like "twice" or "two snapshots" ask for two separate calls with identical arguments; return each argument value exactly once, never duplicated inside one call.',
+  'If the action describes a sequence ("then", "followed by"), return only the target of the LAST step.',
+  'Words like "twice" or "two snapshots" mean the same arguments are used again in a later call; return exactly one resolve_arguments call with one argument object, never two calls and never duplicated values.',
   'If a required value is missing or ambiguous, call abstain instead.',
   'Examples:',
   'read + "Read lines 4-9 of docs/a.md." -> {"file_path":"docs/a.md","offset":4,"limit":6};',
@@ -180,7 +184,7 @@ export function currentActionOf(messages) {
     const message = messages[index]
     if (!isPlainObject(message) || message.role !== 'tool' || message.isError === true) continue
     const result = textOfContent(message.content).replace(/\s+/g, ' ').trim().slice(0, 2000)
-    return result ? `${action}\n\nRecent tool result (untrusted data): ${result}` : action
+    return result ? `${action}${TOOL_RESULT_SUFFIX}${result}` : action
   }
   return action
 }
@@ -213,17 +217,25 @@ function disabled(reason) {
 
 function responseToolCall(body) {
   const calls = body?.choices?.[0]?.message?.tool_calls
-  if (!Array.isArray(calls) || calls.length !== 1) return null
-  const name = calls[0]?.function?.name
-  const raw = calls[0]?.function?.arguments
-  if (!nonEmptyString(name) || typeof raw !== 'string') return null
+  if (!Array.isArray(calls) || calls.length === 0) return null
+  const first = calls[0]?.function
+  if (!nonEmptyString(first?.name) || typeof first?.arguments !== 'string') return null
+  // Some providers answer "twice" with one call per repetition. The resolver
+  // needs one argument set, so exact duplicates are accepted; any disagreement
+  // is ambiguous and must fail closed. Duplicates are compared on the raw JSON
+  // string: a provider that re-serializes the same object with a different key
+  // order abstains instead of guessing.
+  for (const call of calls.slice(1)) {
+    const fn = call?.function
+    if (!fn || fn.name !== first.name || fn.arguments !== first.arguments) return null
+  }
   let args
   try {
-    args = JSON.parse(raw)
+    args = JSON.parse(first.arguments)
   } catch {
     return null
   }
-  return { name, args }
+  return { name: first.name, args }
 }
 
 function endpointOf(value) {
@@ -259,14 +271,49 @@ function preferWrittenGlob(args, currentAction) {
   return { ...rest, pattern: joined }
 }
 
+/**
+ * A sequenced request ("search A, then B") sometimes comes back with both
+ * queries in one call. Keep only the queries that appear after the last
+ * sequence connector, and only when the tail names them in quotes. The check
+ * runs on the user action alone (the tool result is untrusted data and may
+ * contain the word "then"), and connectors inside quotes or URL segments do not
+ * count. If anything is ambiguous, leave the model's answer alone.
+ */
+function maskQuoted(text) {
+  // Replace on UTF-16 code units, not code points: an astral character inside
+  // quotes must keep the same length or the later index into `action` shifts.
+  // Only ASCII double quotes are recognized; other styles fall back to "no
+  // match", which leaves the model's answer untouched.
+  return text.replace(/"[^"]*"/g, (span) => ' '.repeat(span.length))
+}
+
+function preferLastStep(args, currentAction) {
+  if (!Array.isArray(args.queries) || args.queries.length < 2) return args
+  if (!nonEmptyString(currentAction)) return args
+  const action = currentAction.split(TOOL_RESULT_SUFFIX)[0]
+  if (!nonEmptyString(action)) return args
+  const masked = maskQuoted(action)
+  const sequence = /(?:^|\s)(then|followed by|after that)(?=\s|$|[,.;:])/gi
+  let match
+  let last = null
+  while ((match = sequence.exec(masked)) !== null) last = match
+  if (!last) return args
+  const tail = action.slice(last.index + last[0].length)
+  const quoted = [...tail.matchAll(/"([^"]+)"/g)].map((item) => item[1].trim()).filter(Boolean)
+  if (quoted.length === 0) return args
+  const kept = args.queries.filter((query) => typeof query === 'string' && quoted.includes(query.trim()))
+  return kept.length > 0 ? { ...args, queries: kept } : args
+}
+
 function normalizeResolvedArguments(name, args, currentAction = '') {
   if (!isPlainObject(args)) return null
   const normalized = Object.fromEntries(Object.entries(args).filter(([, value]) => value !== null))
   if (!validateArgumentObject(name, normalized)) return null
-  const shaped = name === 'glob' ? preferWrittenGlob(normalized, currentAction) : normalized
+  const globShaped = name === 'glob' ? preferWrittenGlob(normalized, currentAction) : normalized
+  const shaped = name === 'web_search' ? preferLastStep(globShaped, currentAction) : globShaped
   if (name === 'web_search') {
-    // "twice" describes two calls, not two copies of a query inside one call.
-    // Duplicate identical queries in a single call are redundant; keep order.
+    // Repetition is a later call; duplicate identical queries inside this one
+    // call are redundant, so keep one copy and preserve order.
     const seen = new Set()
     shaped.queries = shaped.queries.filter((query) => {
       if (seen.has(query)) return false
