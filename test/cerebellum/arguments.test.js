@@ -25,6 +25,16 @@ function toolResponse(name, args) {
   })
 }
 
+function toolCallsResponse(calls) {
+  return Response.json({
+    choices: [{ message: {
+      tool_calls: calls.map(({ name, args }) => ({
+        type: 'function', function: { name, arguments: JSON.stringify(args) },
+      })),
+    } }],
+  })
+}
+
 test('argument resolver defaults off and refuses user-content egress without explicit opt-in', async () => {
   let calls = 0
   const resolver = createArgumentResolver({}, { env, fetchImpl: async () => { calls += 1 } })
@@ -81,6 +91,8 @@ test('argument resolver sends one strict function schema and validates returned 
   assert.deepEqual(resolveTool.parameters.required, ['file_path'])
   assert.ok(!('arguments' in resolveTool.parameters.properties), 'the schema must not wrap args in an `arguments` key')
   assert.match(requestBody.messages[0].content, /LAST step/)
+  assert.match(requestBody.messages[0].content, /exactly one resolve_arguments call/i)
+  assert.doesNotMatch(requestBody.messages[0].content, /two separate calls/i)
   assert.equal(requestBody.tools.find(({ function: fn }) => fn.name === 'abstain').function.strict, true)
   assert.match(requestBody.messages[1].content, /Open current.md/)
   assert.ok(!JSON.stringify(requestBody).includes('old.md'))
@@ -116,7 +128,7 @@ test('argument resolver keeps one copy of a repeated search query in order', asy
     fetchImpl: async () => toolResponse('resolve_arguments', { queries: ['alpha', 'alpha', 'beta', 'alpha'] }),
   })
   const result = await resolver.resolve({
-    sessionId: 'session-a', toolName: 'web_search', currentAction: 'Search alpha twice, then beta.',
+    sessionId: 'session-a', toolName: 'web_search', currentAction: 'Search alpha twice, and beta.',
   })
   assert.equal(result.status, 'resolved')
   assert.deepEqual(result.arguments, { queries: ['alpha', 'beta'] })
@@ -215,6 +227,63 @@ test('argument resolver aborts a provider that never answers', async () => {
     sessionId: 'session-a', toolName: 'read', currentAction: 'Open x.md.', remainingMs: 100,
   })
   assert.equal(result.reason, 'argument-provider-timeout')
+})
+
+test('argument resolver accepts duplicate identical provider calls', async () => {
+  const resolver = createArgumentResolver(config, {
+    env,
+    fetchImpl: async () => toolCallsResponse([
+      { name: 'resolve_arguments', args: { url: 'https://example.test/a' } },
+      { name: 'resolve_arguments', args: { url: 'https://example.test/a' } },
+    ]),
+  })
+  const result = await resolver.resolve({
+    sessionId: 'session-a', toolName: 'web_fetch', currentAction: 'Fetch https://example.test/a twice.',
+  })
+  assert.equal(result.status, 'resolved')
+  assert.deepEqual(result.arguments, { url: 'https://example.test/a' })
+})
+
+test('argument resolver rejects provider calls that disagree', async () => {
+  const resolver = createArgumentResolver(config, {
+    env,
+    fetchImpl: async () => toolCallsResponse([
+      { name: 'resolve_arguments', args: { url: 'https://example.test/a' } },
+      { name: 'resolve_arguments', args: { url: 'https://example.test/b' } },
+    ]),
+  })
+  const result = await resolver.resolve({
+    sessionId: 'session-a', toolName: 'web_fetch', currentAction: 'Fetch a then b.',
+  })
+  assert.equal(result.reason, 'argument-provider-invalid-call')
+})
+
+test('argument resolver keeps only the last step of a sequenced web search', async () => {
+  const resolver = createArgumentResolver(config, {
+    env,
+    fetchImpl: async () => toolResponse('resolve_arguments', {
+      queries: ['Maple SDK install', 'Maple SDK migration'],
+    }),
+  })
+  const result = await resolver.resolve({
+    sessionId: 'session-a', toolName: 'web_search',
+    currentAction: 'Search the web for "Maple SDK install", then for "Maple SDK migration".',
+  })
+  assert.deepEqual(result.arguments, { queries: ['Maple SDK migration'] })
+})
+
+test('argument resolver keeps both queries when one step names both', async () => {
+  const resolver = createArgumentResolver(config, {
+    env,
+    fetchImpl: async () => toolResponse('resolve_arguments', {
+      queries: ['Orchard docs', 'Orchard releases'],
+    }),
+  })
+  const result = await resolver.resolve({
+    sessionId: 'session-a', toolName: 'web_search',
+    currentAction: 'Search the web for "Orchard docs" and "Orchard releases" in that order, twice.',
+  })
+  assert.deepEqual(result.arguments, { queries: ['Orchard docs', 'Orchard releases'] })
 })
 
 test('currentActionOf sends only the latest user request and the following tool result', () => {

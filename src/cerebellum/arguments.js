@@ -86,7 +86,8 @@ const ARGUMENT_SYSTEM_PROMPT = [
   'For glob, if the action writes a pattern that contains "/", copy that whole pattern verbatim into pattern and omit path. Use path only when the pattern has no directory part and the action also names a directory, for example "*.toml inside config".',
   'Never set include to the search pattern; include is a file filter such as *.js and must be omitted unless the action names one.',
   "Do not repeat the earlier step's target just because the same tool was used.",
-  'Words like "twice" or "two snapshots" ask for two separate calls with identical arguments; return each argument value exactly once, never duplicated inside one call.',
+  'If the action describes a sequence ("then", "followed by"), return only the target of the LAST step.',
+  'Words like "twice" or "two snapshots" mean the same arguments are used again in a later call; return exactly one resolve_arguments call with one argument object, never two calls and never duplicated values.',
   'If a required value is missing or ambiguous, call abstain instead.',
   'Examples:',
   'read + "Read lines 4-9 of docs/a.md." -> {"file_path":"docs/a.md","offset":4,"limit":6};',
@@ -213,17 +214,23 @@ function disabled(reason) {
 
 function responseToolCall(body) {
   const calls = body?.choices?.[0]?.message?.tool_calls
-  if (!Array.isArray(calls) || calls.length !== 1) return null
-  const name = calls[0]?.function?.name
-  const raw = calls[0]?.function?.arguments
-  if (!nonEmptyString(name) || typeof raw !== 'string') return null
+  if (!Array.isArray(calls) || calls.length === 0) return null
+  const first = calls[0]?.function
+  if (!nonEmptyString(first?.name) || typeof first?.arguments !== 'string') return null
+  // Some providers answer "twice" with one call per repetition. The resolver
+  // needs one argument set, so exact duplicates are accepted; any disagreement
+  // is ambiguous and must fail closed.
+  for (const call of calls.slice(1)) {
+    const fn = call?.function
+    if (!fn || fn.name !== first.name || fn.arguments !== first.arguments) return null
+  }
   let args
   try {
-    args = JSON.parse(raw)
+    args = JSON.parse(first.arguments)
   } catch {
     return null
   }
-  return { name, args }
+  return { name: first.name, args }
 }
 
 function endpointOf(value) {
@@ -259,11 +266,28 @@ function preferWrittenGlob(args, currentAction) {
   return { ...rest, pattern: joined }
 }
 
+const SEQUENCE = /\bthen\b|followed by|after that/i
+
+/**
+ * A sequenced request ("search A, then B") sometimes comes back with both
+ * queries in one call. Keep only the queries that appear after the last
+ * sequence marker; if none can be matched, leave the model's answer alone
+ * rather than guess.
+ */
+function preferLastStep(args, currentAction) {
+  if (!Array.isArray(args.queries) || args.queries.length < 2) return args
+  if (!nonEmptyString(currentAction) || !SEQUENCE.test(currentAction)) return args
+  const tail = currentAction.split(SEQUENCE).at(-1) ?? ''
+  const kept = args.queries.filter((query) => tail.includes(query))
+  return kept.length > 0 ? { ...args, queries: kept } : args
+}
+
 function normalizeResolvedArguments(name, args, currentAction = '') {
   if (!isPlainObject(args)) return null
   const normalized = Object.fromEntries(Object.entries(args).filter(([, value]) => value !== null))
   if (!validateArgumentObject(name, normalized)) return null
-  const shaped = name === 'glob' ? preferWrittenGlob(normalized, currentAction) : normalized
+  const globShaped = name === 'glob' ? preferWrittenGlob(normalized, currentAction) : normalized
+  const shaped = name === 'web_search' ? preferLastStep(globShaped, currentAction) : globShaped
   if (name === 'web_search') {
     // "twice" describes two calls, not two copies of a query inside one call.
     // Duplicate identical queries in a single call are redundant; keep order.
