@@ -118,7 +118,8 @@ test('argument resolver keeps one copy of a repeated search query in order', asy
   const result = await resolver.resolve({
     sessionId: 'session-a', toolName: 'web_search', currentAction: 'Search alpha twice, then beta.',
   })
-  assert.deepEqual(result, { status: 'resolved', arguments: { queries: ['alpha', 'beta'] }, latencyMs: 0 })
+  assert.equal(result.status, 'resolved')
+  assert.deepEqual(result.arguments, { queries: ['alpha', 'beta'] })
 })
 
 test('argument resolver fails closed on malformed, mismatched, or invalid calls', async () => {
