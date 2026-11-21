@@ -191,7 +191,10 @@ test('argument resolver caps concurrent provider calls', async () => {
   const request = { sessionId: 'session-a', toolName: 'read', currentAction: 'Open x.md.' }
   const first = resolver.resolve(request)
   const second = resolver.resolve(request)
-  const third = await resolver.resolve(request)
+  const third = await Promise.race([
+    resolver.resolve(request),
+    new Promise((resolve) => setTimeout(() => resolve({ status: 'pending' }), 500)),
+  ])
   assert.equal(third.reason, 'argument-provider-busy')
   release()
   await Promise.all([first, second])
@@ -200,8 +203,12 @@ test('argument resolver caps concurrent provider calls', async () => {
 test('argument resolver aborts a provider that never answers', async () => {
   const resolver = createArgumentResolver({ ...config, timeoutMs: 100 }, {
     env,
-    fetchImpl: async (_url, init) => new Promise((_resolve, reject) => {
-      init.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true })
+    fetchImpl: async (_url, init) => new Promise((resolve, reject) => {
+      const late = setTimeout(() => resolve(toolResponse('resolve_arguments', { file_path: 'x.md' })), 1000)
+      init.signal.addEventListener('abort', () => {
+        clearTimeout(late)
+        reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+      }, { once: true })
     }),
   })
   const result = await resolver.resolve({
