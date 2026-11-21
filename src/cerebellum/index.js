@@ -35,6 +35,7 @@ import { compileQuestions } from './compile.js'
 import { routeDecision, argumentsValid } from './route.js'
 import { buildStream } from './stream.js'
 import { guardsPass } from './guards.js'
+import { createArgumentResolver, currentActionOf, ARGUMENT_DEFAULTS, normalizeArgumentConfig } from './arguments.js'
 
 export const name = 'aivora-cerebellum'
 
@@ -52,6 +53,8 @@ export const DEFAULTS = {
   timeoutMs: 15000,
   /** Ghi bang chung JSONL; rong = khong ghi. */
   logPath: '',
+  /** Separate current-action argument generation; disabled until approved. */
+  argumentResolver: ARGUMENT_DEFAULTS,
 }
 
 function isPlainObject(value) {
@@ -73,10 +76,24 @@ function normalize(config) {
     timeoutMs:
       Number.isInteger(merged.timeoutMs) && merged.timeoutMs > 0 ? merged.timeoutMs : DEFAULTS.timeoutMs,
     logPath: typeof merged.logPath === 'string' ? merged.logPath : '',
+    argumentResolver: normalizeArgumentConfig(merged.argumentResolver),
   }
 }
 
-/** Ghi bang chung dang JSONL. Loi ghi khong duoc lam gay turn. */
+function withArguments(answers, args) {
+  const base = isPlainObject(answers) && Array.isArray(answers.answers) ? answers.answers : answers
+  if (Array.isArray(base)) {
+    if (!isPlainObject(base[0])) return answers
+    const next = [...base]
+    next[0] = { ...next[0], arguments: args }
+    return next
+  }
+  if (isPlainObject(base) && isPlainObject(base[0])) {
+    return { ...base, 0: { ...base[0], arguments: args } }
+  }
+  return answers
+}
+
 function createLog(path) {
   if (!path) return () => {}
   let ready = false
@@ -93,8 +110,9 @@ function createLog(path) {
   }
 }
 
-export function apply(ctx, rawConfig) {
+export function apply(ctx, rawConfig, deps = {}) {
   const config = normalize(rawConfig)
+  const argumentResolver = deps.argumentResolver ?? createArgumentResolver(config.argumentResolver, deps)
   const logger = ctx?.logger
   // `logPath: ''` nghia la KHONG ghi. Muon chay shadow 24h thi phai bat tay,
   // cung luc voi `enabledSessions`: khong co session nao duoc bat thi shadow
@@ -197,13 +215,28 @@ export function apply(ctx, rawConfig) {
     }
 
     const questions = compileQuestions(view, summary)
-    const decision = await service.decide({
+    const decisionStartedAt = Date.now()
+    let decision = await service.decide({
       label: 'cerebellum',
       questions,
       state: { view, summary },
     })
 
-    const route = routeDecision(decision?.answers ?? [], view, summary)
+    let route = routeDecision(decision?.answers ?? [], view, summary)
+    if (route.kind === 'direct' && !argumentsValid(route.toolCall?.name, route.toolCall?.arguments)) {
+      const resolution = await argumentResolver.resolve({
+        sessionId: view.sessionId,
+        toolName: route.toolCall?.name,
+        currentAction: currentActionOf(options.messages),
+        signal: options.signal,
+        startedAt: decisionStartedAt,
+        remainingMs: config.timeoutMs - (Date.now() - decisionStartedAt),
+      })
+      if (resolution.status === 'resolved') {
+        route = routeDecision(withArguments(decision?.answers, resolution.arguments), view, summary)
+      }
+      decision = { ...decision, latencyMs: Date.now() - decisionStartedAt }
+    }
 
     const verdict = guardsPass({
       options,

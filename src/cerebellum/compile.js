@@ -216,7 +216,8 @@ function toolChoiceQuestion(criteria, intentSummary) {
       'from a specific known URL. Return complete arguments using the required key in that tool’s description. ' +
       'Copy paths, patterns, queries, and URLs only from the task or available context; never guess missing values. ' +
       'Choose none only if the request is already fully answered ' +
-      'or no listed tool is relevant; uncertainty alone is not a reason to choose none.' +
+      'or none of the listed tools can do anything relevant; if the remaining action cannot be performed by any listed tool, choose none even if an earlier step used a relevant tool (search is not email delivery). ' +
+       'Uncertainty alone is not a reason to choose none.' +
       intent,
     criteria: [...criteria, ABSTAIN_OPTION],
   }

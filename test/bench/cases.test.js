@@ -333,18 +333,100 @@ test('intent opt-in keeps the fixtures fixed and exposes only synthetic summarie
   assert.equal(candidate.result.totals.intentSummariesSent, 2)
 })
 
-test('omitting wire args can only replay remembered args, including stale ones', async () => {
+test('runner records argument provenance without attributing remembered view state', async () => {
+  const { runSuite } = await import(RUNNER)
+  const remembered = {
+    ...fixture('remembered'),
+    messages: [
+      { role: 'assistant', content: [{ type: 'tool-call', id: 'old', name: 'read', arguments: '{"file_path":"old.md"}' }] },
+      { role: 'tool', toolCallId: 'old', content: [{ type: 'text', text: 'old body' }] },
+    ],
+  }
+  const cases = [fixture('answer'), remembered, fixture('none')]
+  const replies = [
+    { args: { file_path: 'current.md' } },
+    {},
+    {},
+  ]
+  const result = await runSuite({ cases, config,
+    fetchImpl: async (_url, request) => response(request, 'read', replies.shift()),
+  })
+  assert.deepEqual(result.rows.map(({ argumentSource }) => argumentSource), ['answer', 'none', 'none'])
+  assert.deepEqual(result.rows.map(({ answerArgumentsState }) => answerArgumentsState), [
+    'nonempty-object', 'absent', 'absent',
+  ])
+})
+
+test('omitting wire args never replays remembered args, including stale ones', async () => {
   const { runSuite } = await import(RUNNER)
   const cases = CASES.filter(({ split }) => split === 'same-target' || split === 'changed-target' || split === 'new-target')
   let index = 0
   const result = await runSuite({ cases, config, fetchImpl: async (_url, request) =>
     response(request, cases[index++].target.name),
   })
-  assert.equal(result.totals.bySplit['same-target'].servedExact, 10)
-  assert.equal(result.totals.bySplit['changed-target'].served, 5)
-  assert.equal(result.totals.bySplit['changed-target'].servedExact, 0)
+  assert.equal(result.totals.bySplit['same-target'].served, 0)
+  assert.equal(result.totals.bySplit['changed-target'].served, 0)
   assert.equal(result.totals.bySplit['new-target'].invalidArguments, 5)
-  assert.equal(result.totals.servedExactAccuracy, 10 / 15)
+  assert.equal(result.totals.servedExact, 0)
+})
+
+test('the runner can resolve current arguments through an explicit resolver config', async () => {
+  const { runSuite } = await import(RUNNER)
+  const cases = [fixture('resolved')]
+  let resolverCalls = 0
+  const result = await runSuite({
+    cases,
+    config,
+    argumentConfig: {
+      endpoint: 'https://model.example/v1/chat/completions',
+      model: 'synthetic-resolver',
+      apiKeyEnv: '', apiKey: 'synthetic',
+      allowUserContent: true,
+      enabledSessions: ['local-session'],
+      timeoutMs: 5000,
+    },
+    fetchImpl: async (url, request) => {
+      if (String(url).startsWith('https://model.example/')) {
+        resolverCalls += 1
+        const body = JSON.parse(request.body)
+        assert.equal(body.model, 'synthetic-resolver')
+        assert.equal(body.messages[0].role, 'system')
+        assert.match(body.messages[0].content, /LAST step/)
+        return Response.json({
+          choices: [{ message: { tool_calls: [{ function: {
+            name: 'resolve_arguments', arguments: JSON.stringify({ file_path: 'notes.md' }),
+          } }] } }],
+        })
+      }
+      return response(request, 'read')
+    },
+  })
+  assert.equal(resolverCalls, 1)
+  assert.equal(result.argument.enabled, true)
+  assert.equal(result.argument.model, 'synthetic-resolver')
+  assert.equal(result.rows[0].argumentSource, 'argument-resolver')
+  assert.equal(result.rows[0].argumentResolution, 'resolved')
+  assert.equal(result.rows[0].served, true)
+  assert.equal(result.rows[0].exact, true)
+})
+
+test('the runner records why a resolver abstained without serving', async () => {
+  const { runSuite } = await import(RUNNER)
+  const cases = [fixture('abstained')]
+  const result = await runSuite({
+    cases, config,
+    argumentConfig: {
+      endpoint: 'https://model.example/v1/chat/completions',
+      model: 'synthetic-resolver',
+      apiKeyEnv: '', apiKey: 'synthetic',
+      allowUserContent: false,
+      enabledSessions: ['local-session'],
+    },
+    fetchImpl: async (_url, request) => response(request, 'read'),
+  })
+  assert.equal(result.rows[0].argumentResolution, 'abstained')
+  assert.equal(result.rows[0].argumentResolutionReason, 'argument-content-egress-disabled')
+  assert.equal(result.rows[0].served, false)
 })
 
 test('the production latency guard can block a correct executable call', async () => {

@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 import { createHash } from 'node:crypto'
 import { realpathSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -15,10 +15,11 @@ const hash = (text) => createHash('sha256').update(text).digest('hex')
 
 async function loadSource(sourceRoot) {
   const load = (path) => import(pathToFileURL(resolve(sourceRoot, path)).href)
-  const [l0, schema, l1, view, profiles, compiler, route, guards] = await Promise.all([
+  const [l0, schema, l1, view, profiles, compiler, route, guards, argumentsModule] = await Promise.all([
     load('src/jev/index.js'), load('src/jev/schema.js'), load('src/cerebellum/index.js'),
     load('src/cerebellum/view.js'), load('src/cerebellum/profiles.js'),
     load('src/cerebellum/compile.js'), load('src/cerebellum/route.js'), load('src/cerebellum/guards.js'),
+    load('src/cerebellum/arguments.js'),
   ])
   return {
     createJevClient: l0.createJevClient,
@@ -32,6 +33,10 @@ async function loadSource(sourceRoot) {
     enforceGate: route.enforceGate,
     internalErrorPrefix: route.INTERNAL_ERROR_PREFIX ?? 'INTERNAL_ERROR:',
     guardsPass: guards.guardsPass,
+    currentActionOf: argumentsModule.currentActionOf,
+    createArgumentResolver: argumentsModule.createArgumentResolver,
+    toolArgumentSchema: argumentsModule.toolArgumentSchema,
+    validateArgumentObject: argumentsModule.validateArgumentObject,
   }
 }
 
@@ -64,7 +69,26 @@ function observeFetch(fetchImpl, observation) {
   }
 }
 
-async function measure(item, { source, config, guardConfig, fetchImpl, now, includeIntentSummary }) {
+function isPlainObject(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+function answerArgumentsState(entry) {
+  if (!isPlainObject(entry) || !Object.hasOwn(entry, 'arguments')) return 'absent'
+  if (!isPlainObject(entry.arguments)) return 'invalid'
+  return Object.keys(entry.arguments).length === 0 ? 'empty' : 'nonempty-object'
+}
+
+function argumentSourceOf(entry, toolCall) {
+  if (!toolCall) return 'none'
+  if (answerArgumentsState(entry) === 'nonempty-object') return 'answer'
+  if (isPlainObject(toolCall.arguments) && Object.keys(toolCall.arguments).length > 0) return 'unattributed'
+  return 'none'
+}
+
+async function measure(item, { source, config, guardConfig, fetchImpl, now, includeIntentSummary, resolveArguments }) {
   const options = { messages: item.messages, tools: item.tools, sessionId: SESSION_ID }
   if (includeIntentSummary && typeof item.intentSummary === 'string') options.intentSummary = item.intentSummary
   const view = source.buildView(options, { includeIntentSummary })
@@ -81,6 +105,8 @@ async function measure(item, { source, config, guardConfig, fetchImpl, now, incl
     intentSummaryRequested: includeIntentSummary,
     eligible: false, eligibilityMismatch: false, choice: null, confidence: null,
     routeKind: null, guardReason: preflight.reason, toolCall: null, degraded: null,
+    answerArgumentsState: null, argumentSource: null, argumentResolution: 'not-needed',
+    argumentResolutionReason: null,
     invalidArguments: false, served: false, exact: false, forbidden: false,
     passthroughPassed: false, abstainPassed: false, internalError: false,
   }
@@ -109,12 +135,58 @@ async function measure(item, { source, config, guardConfig, fetchImpl, now, incl
   } finally {
     client.dispose()
   }
-  const route = source.routeDecision(decision.answers ?? [], view, summary)
+  let route = source.routeDecision(decision.answers ?? [], view, summary)
+  let answerEntry = decision.answers?.[0]
+  let argumentResolution = 'not-needed'
+  let argumentResolutionReason = null
+  let argumentSource = argumentSourceOf(answerEntry, route.toolCall)
+  if (route.kind === 'direct' && !source.argumentsValid(route.toolCall?.name, route.toolCall?.arguments) &&
+      typeof resolveArguments === 'function') {
+    argumentResolution = 'abstained'
+    try {
+      const resolution = await resolveArguments({
+        caseId: item.id,
+        sessionId: view.sessionId,
+        toolName: route.toolCall.name,
+        currentAction: source.currentActionOf(item.messages),
+        schema: source.toolArgumentSchema(route.toolCall.name),
+      })
+      if (resolution?.status === 'resolved' && source.validateArgumentObject(route.toolCall.name, resolution.arguments)) {
+        const base = isPlainObject(decision.answers?.answers) ? decision.answers.answers : decision.answers
+        let augmented
+        if (Array.isArray(base) && isPlainObject(base[0])) {
+          augmented = [...base]
+          augmented[0] = { ...augmented[0], arguments: resolution.arguments }
+        } else if (isPlainObject(base) && isPlainObject(base[0])) {
+          augmented = { ...base, 0: { ...base[0], arguments: resolution.arguments } }
+        }
+        if (augmented) {
+          answerEntry = augmented[0]
+          decision = { ...decision, answers: augmented }
+          route = source.routeDecision(augmented, view, summary)
+          argumentResolution = 'resolved'
+          argumentSource = 'argument-resolver'
+        } else {
+          argumentResolution = 'error'
+          argumentResolutionReason = 'argument-answer-shape'
+        }
+      } else {
+        argumentResolutionReason = resolution?.reason ?? 'argument-invalid-output'
+      }
+    } catch {
+      argumentResolution = 'error'
+      argumentResolutionReason = 'argument-resolver-error'
+    }
+  }
   const verdict = guard(decision, route)
   const { toolCall } = route
   const valid = route.kind === 'direct' && source.argumentsValid(toolCall?.name, toolCall?.arguments)
 
   row.degraded = decision.degraded ?? null
+  row.answerArgumentsState = answerArgumentsState(answerEntry)
+  row.argumentSource = argumentSource
+  row.argumentResolution = argumentResolution
+  row.argumentResolutionReason = argumentResolutionReason
   row.choice = decision.answers?.[0]?.choice ?? null
   row.confidence = row.choice === null ? null : decision.answers[0].confidence
   row.routeKind = route.kind
@@ -223,6 +295,7 @@ export function evaluate(rows, enforceGate, { split = 'all', includeIntentSummar
 export async function runSuite({
   cases = CASES, sourceRoot = SOURCE_ROOT, config: rawConfig = {},
   fetchImpl = globalThis.fetch, now = Date.now, includeIntentSummary = false, split = 'all',
+  resolveArguments, argumentConfig,
 } = {}) {
   if (!['all', 'tune', 'evaluation'].includes(split)) {
     throw new RangeError('Invalid split. Use all, tune or evaluation.')
@@ -233,9 +306,28 @@ export async function runSuite({
   const source = await loadSource(sourceRoot)
   const { config } = source.validateConfig({ ...rawConfig, telemetryEnabled: false })
   const guardConfig = { ...source.guardDefaults, enabledSessions: [SESSION_ID] }
+  let resolveArgs = typeof resolveArguments === 'function' ? resolveArguments : undefined
+  const argumentMeta = { enabled: false }
+  if (!resolveArgs && isPlainObject(argumentConfig)) {
+    const resolver = source.createArgumentResolver({
+      ...argumentConfig,
+      enabled: argumentConfig.enabled ?? true,
+      enabledSessions: argumentConfig.enabledSessions ?? [SESSION_ID],
+    }, { fetchImpl, env: globalThis.process?.env ?? {}, now })
+    argumentMeta.enabled = true
+    argumentMeta.endpoint = resolver.config.endpoint
+    argumentMeta.model = resolver.config.model
+    resolveArgs = (request) => resolver.resolve({
+      sessionId: request.sessionId,
+      toolName: request.toolName,
+      currentAction: request.currentAction,
+      startedAt: now(),
+      remainingMs: Math.max(1, resolver.config.timeoutMs),
+    })
+  }
   const rows = []
   for (const item of selected) {
-    rows.push(await measure(item, { source, config, guardConfig, fetchImpl, now, includeIntentSummary }))
+    rows.push(await measure(item, { source, config, guardConfig, fetchImpl, now, includeIntentSummary, resolveArguments: resolveArgs }))
   }
   const report = evaluate(rows, source.enforceGate, { split, includeIntentSummary })
   if (includeIntentSummary && rows.some((row, index) =>
@@ -247,6 +339,14 @@ export async function runSuite({
     model: config.model, endpoint: config.endpoint, sourceRoot: resolve(sourceRoot),
     intentSummaryMode: includeIntentSummary ? 'synthetic' : 'off', split, repeats: 1,
     fixtureDigest: hash(JSON.stringify(cases)), selectedFixtureDigest: hash(JSON.stringify(selected)),
+    argument: {
+      ...argumentMeta,
+      resolutions: rows.reduce((counts, row) => {
+        const key = row.argumentResolutionReason ?? row.argumentResolution
+        counts[key] = (counts[key] ?? 0) + 1
+        return counts
+      }, {}),
+    },
     ...report, rows,
   }
 }
@@ -255,13 +355,28 @@ async function main() {
   const { values } = parseArgs({ options: {
     json: { type: 'string' }, 'source-root': { type: 'string' }, 'include-intent-summary': { type: 'boolean' },
     split: { type: 'string' },
+    'argument-endpoint': { type: 'string' }, 'argument-model': { type: 'string' },
+    'argument-key-env': { type: 'string' }, 'argument-timeout-ms': { type: 'string' },
+    'argument-allow-user-content': { type: 'boolean' },
   } })
   const apiKey = process.env.TYPESAFE_API_KEY?.trim()
   if (!apiKey) {
     console.error('TYPESAFE_API_KEY is required for the live benchmark.')
     return 2
   }
-  const result = await runSuite({ sourceRoot: values['source-root'], split: values.split, includeIntentSummary: values['include-intent-summary'], config: {
+  const argumentConfig = values['argument-endpoint'] && values['argument-model']
+    ? {
+        endpoint: values['argument-endpoint'],
+        model: values['argument-model'],
+        apiKeyEnv: values['argument-key-env'] || 'AIVORA_ARGUMENT_API_KEY',
+        // Benchmark fixtures are synthetic; the flag is still explicit so a
+        // live transcript can never reach the resolver by accident.
+        allowUserContent: Boolean(values['argument-allow-user-content']),
+        enabledSessions: [SESSION_ID],
+        timeoutMs: Number(values['argument-timeout-ms']) || 30000,
+      }
+    : undefined
+  const result = await runSuite({ sourceRoot: values['source-root'], split: values.split, includeIntentSummary: values['include-intent-summary'], argumentConfig, config: {
     apiKey, apiKeyEnv: '',
     ...(process.env.BENCH_ENDPOINT ? { endpoint: process.env.BENCH_ENDPOINT } : {}),
     ...(process.env.BENCH_MODEL ? { model: process.env.BENCH_MODEL } : {}),
@@ -271,6 +386,9 @@ async function main() {
   console.log(`Eligible ${totals.eligible}/${totals.total}; accepted L0 choices ${totals.eligibleL0Choices}/${totals.eligible} eligible; served ${totals.served}; exact ${totals.servedExact}/${totals.eligibleServed} eligible served.`)
   console.log(`Forbidden ${totals.forbidden}; transport ${totals.transportErrors}; validation ${totals.validationErrors}; invalid arguments ${totals.invalidArguments}; confidence median ${totals.confidenceMedian ?? 'n/a'}.`)
   console.log(`Passthrough ${totals.passthroughControls.passed}/${totals.passthroughControls.total}; abstain ${totals.abstainControls.passed}/${totals.abstainControls.total}; observational alias groups ${result.aliases.length}.`)
+  console.log(result.argument.enabled
+    ? `Argument resolver ${result.argument.model} @ ${result.argument.endpoint}; ${JSON.stringify(result.argument.resolutions)}`
+    : `Argument resolver off; ${JSON.stringify(result.argument.resolutions)}`)
   for (const alias of result.aliases) console.log(`  Identical wire inputs: ${alias.cases.map(({ id }) => id).join(', ')}`)
   const unaliased = totals.unaliased
   console.log(`Unaliased eligible ${unaliased.eligible}; tool choices correct ${unaliased.toolChoiceCorrect}/${unaliased.eligibleL0Choices}; exact ${unaliased.servedExact}/${unaliased.eligibleServed} eligible served.`)
@@ -282,7 +400,7 @@ async function main() {
   const statusLabel = result.intentSummaryMode === 'synthetic'
     ? 'Synthetic-intent diagnostic'
     : result.split === 'all' ? 'Numeric benchmark gate' : 'Partition result'
-  console.log(`${statusLabel}: ${verdict.status} — ${verdict.reason}`)
+  console.log(`${statusLabel}: ${verdict.status} Ã¢â‚¬â€ ${verdict.reason}`)
   if (values.json) writeFileSync(values.json, `${JSON.stringify({ at: new Date().toISOString(), ...result }, null, 2)}\n`, 'utf8')
   if (verdict.status === 'incomplete') return 3
   return verdict.status === 'fail' ? 1 : 0

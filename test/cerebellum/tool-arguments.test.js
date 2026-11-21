@@ -249,11 +249,11 @@ test('compile: cau hoi "Last tool" dung tool vua chay', () => {
 
 // ---------------------------------------------------------------- route
 
-test('route: L0 chon tool khong dua tham so -> dien tu view', () => {
-  const result = routeDecision(answers(), view(), summary())
+test('route: L0 omission never reuses an older same-tool target', () => {
+  const result = routeDecision(answers(), view({ toolArguments: { read: { file_path: 'old.md' } } }), summary())
   assert.equal(result.kind, 'direct')
-  assert.deepEqual(result.toolCall.arguments, { file_path: 'package.json' })
-  assert.equal(argumentsValid(result.toolCall.name, result.toolCall.arguments), true)
+  assert.deepEqual(result.toolCall.arguments, {})
+  assert.equal(argumentsValid(result.toolCall.name, result.toolCall.arguments), false)
 })
 
 test('route: tham so L0 dua ra duoc uu tien hon view', () => {
@@ -360,7 +360,28 @@ function realOptions(overrides = {}) {
   }
 }
 
-test('enforce: direct duoc dien tham so tu transcript va phat tool-call', async () => {
+test('enforce: separate argument resolver supplies current args after L0 choice', async () => {
+  const ctx = fakeCtx(choiceOnlyService())
+  let requests = 0
+  apply(ctx, { enabled: true, mode: 'enforce', enabledSessions: [SESSION] }, {
+    argumentResolver: {
+      resolve: async (request) => {
+        requests += 1
+        assert.equal(request.sessionId, SESSION)
+        assert.equal(request.toolName, 'read')
+        assert.match(request.currentAction, /doc file/)
+        return { status: 'resolved', arguments: { file_path: 'current.md' } }
+      },
+    },
+  })
+  const chunks = await drain(streamHandler(ctx).callback(realOptions(), () => downstream()))
+  assert.equal(requests, 1)
+  const delta = chunks.find((chunk) => chunk.type === 'tool-call-delta')
+  assert.ok(delta)
+  assert.deepEqual(JSON.parse(delta.argumentsDelta), { file_path: 'current.md' })
+})
+
+test('enforce: missing current arguments falls through instead of replaying transcript args', async () => {
   const ctx = fakeCtx(choiceOnlyService())
   apply(ctx, { enabled: true, mode: 'enforce', enabledSessions: [SESSION] })
   const handler = streamHandler(ctx).callback
@@ -373,13 +394,9 @@ test('enforce: direct duoc dien tham so tu transcript va phat tool-call', async 
     }),
   )
 
-  assert.equal(nextCalls, 0, 'phai phuc vu, khong nhuong cho model lon')
-  const delta = chunks.find((chunk) => chunk.type === 'tool-call-delta')
-  assert.ok(delta, 'phai co tool-call-delta')
-  assert.equal(delta.name, 'read')
-  assert.deepEqual(JSON.parse(delta.argumentsDelta), { file_path: 'package.json' })
-  assert.equal(chunks.at(-1).type, 'finish')
-  assert.deepEqual(chunks.at(-1).reason, { kind: 'tool-calls' })
+  assert.equal(nextCalls, 1, 'current arguments are required')
+  assert.equal(chunks[0].type, 'text-delta')
+  assert.ok(!chunks.some((chunk) => chunk.type === 'tool-call-delta'))
 })
 
 test('enforce: khong co tham so trong transcript thi van skip', async () => {

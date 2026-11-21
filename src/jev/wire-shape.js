@@ -44,7 +44,7 @@ export const TOOL_DESCRIPTIONS = Object.freeze({
   // thanh cho tron khi khong chac, ke ca khi mot tool ro rang ap dung.
   // Nay chi cho phep hai truong hop da xong, va noi ro "khong chac" KHONG phai
   // ly do chon none.
-  none: 'Select ONLY if one of these two is true: (a) the user request has already been fully answered, or (b) none of the listed tools can do anything relevant to it. Do not select it because you are unsure which tool fits - if any listed tool could reasonably be used, choose that tool instead.',
+  none: 'Select ONLY if one of these two is true: (a) the user request has already been fully answered, or (b) none of the listed tools can do anything relevant and the remaining action cannot be performed by any listed tool. An earlier search does not complete email delivery; search is not email delivery. Do not select it because you are unsure which tool fits.',
 })
 
 /**

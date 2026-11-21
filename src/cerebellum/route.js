@@ -24,10 +24,9 @@
  *   c. Ten tool trong dap an do phai co trong view.toolNames. Khong co, hoac
  *      khong khop, thi KHONG co tool-call: route tra `clarify`, khong doan
  *      mot tool mac dinh.
- *   d. Arguments doc tu chinh entry (`entry.arguments`), roi den
- *      `view.toolArguments` (tham so cua lan goi tool thanh cong gan nhat
- *      trong transcript). Khong co nguon nao thi `arguments` la object rong,
- *      va `argumentsValid` se tu choi.
+ *   d. Arguments doc tu chinh entry (`entry.arguments`/`entry.args`). Khong co
+ *      nguon current-action nao thi `arguments` la object rong va cong phuc vu
+ *      se tu choi. Khong bao gio phat lai arguments cua tool call cu.
  *
  * Khi route tra `direct`, toolCall luon co name khac rong va arguments la
  * object. Ngoai nhanh PTC (rule a), khong co cau tra loi chon tool thi route
@@ -413,22 +412,6 @@ function argumentsFromEntry(entry) {
 }
 
 /**
- * Tham so da nho trong view cho mot tool. `view.toolArguments` do `view.js`
- * dung tu transcript: chi gom tham so cua lan goi THANH CONG gan nhat, da cat
- * do dai, va chi cho cac tool chi doc.
- */
-function argumentsFromView(view, name) {
-  if (!isPlainObject(view)) return {}
-  const table = view.toolArguments
-  if (!isPlainObject(table)) return {}
-  const key = name.toLowerCase()
-  if (!Object.hasOwn(table, key)) return {}
-  const args = table[key]
-  if (!isPlainObject(args)) return {}
-  return { ...args }
-}
-
-/**
  * Tham so BAT BUOC cua tung tool.
  *
  * Chi khai bao nhung tool ta chac chan. Tool khong co trong bang nay duoc coi
@@ -513,13 +496,12 @@ function pickRawToolCall(answers, view, summary) {
   if (!candidate) return null
   const matched = findTool(available, candidate)
   if (!matched) return null
-  // `arguments` nam tren entry hoac trong payload cua no; ca hai deu khong
-  // nam tren chuoi `choice`. Doc qua `answerValueOf` se nhan ve chuoi ten tool
-  // va lam mat tham so. Neu L0 khong dua tham so, dung tham so cua lan goi
-  // thanh cong gan nhat trong transcript.
+  // Current arguments must come from the current L0 answer. Reusing a prior
+  // same-tool call cannot distinguish a repeat from a changed target and caused
+  // every changed-target benchmark case to replay stale values. The separate
+  // argument resolver is responsible for producing current arguments.
   const supplied = argumentsFromEntry(entry)
-  const args = Object.keys(supplied).length > 0 ? supplied : argumentsFromView(view, matched)
-  return { name: matched, arguments: args }
+  return { name: matched, arguments: supplied }
 }
 
 function unwrapAnswers(answers) {

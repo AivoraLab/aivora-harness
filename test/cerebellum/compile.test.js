@@ -222,6 +222,14 @@ test('tool-choice guidance requires complete grounded arguments without guessing
   assert.match(question.text, /never guess/i)
 })
 
+test('tool-choice guidance abstains when the remaining action is unsupported', () => {
+  const question = compileQuestions(view(), summary())[0]
+  assert.match(question.text, /remaining action/i)
+  assert.match(question.text, /cannot be performed by any listed tool/i)
+  assert.match(question.text, /earlier step/i)
+  assert.match(question.text, /search is not email delivery/i)
+})
+
 test('summary.counts duoc dung khi view.messageCount thieu', () => {
   const rawView = view({ messageCount: undefined })
   const a = compileQuestions(rawView, summary({ counts: { read: 2 } }))
