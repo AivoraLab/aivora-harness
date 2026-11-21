@@ -83,6 +83,34 @@ Row `aivora-cerebellum`. Mặc định **tắt việc phục vụ**, kể cả k
 
 `enabledSessions` rỗng nghĩa là **không session nào** được phục vụ. Đây là chủ ý: bật L1 cho cả máy phải là quyết định rõ ràng, không phải hệ quả của việc cài bundle.
 
+#### Argument resolver (thử nghiệm, mặc định tắt)
+
+L0 (`jev-latest`) chỉ trả `choice`/`confidence`; hợp đồng công khai không có trường
+`arguments`. Vì vậy L1 **không** còn phát lại tham số của lần gọi cùng tool trước
+đó — replay đúng toàn bộ 10 row "same target" (5 nhóm alias) và sai toàn bộ 5 row
+"changed target" trong benchmark sau #33. Khi `route` là `direct` mà thiếu tham số
+bắt buộc, L1 có thể gọi một resolver riêng (OpenAI-compatible function calling) để
+lấy tham số của **hành động hiện tại**. Resolver này tắt mặc định và fail closed ở
+mọi biên.
+
+| Khoá | Mặc định | Ý nghĩa |
+|---|---|---|
+| `enabled` | `false` | Bật resolver. Tắt ⇒ route thiếu tham số sẽ không phục vụ |
+| `endpoint` | `""` | URL đầy đủ của chat-completions; phải là `https`, hoặc `http` + loopback |
+| `model` | `""` | Model id gửi cho provider |
+| `apiKeyEnv` | `AIVORA_ARGUMENT_API_KEY` | Tên biến môi trường chứa khoá; không ghi khoá vào config |
+| `allowUserContent` | `false` | Cho phép gửi nội dung người dùng/tool result ra provider. Phải bật tường minh |
+| `enabledSessions` | `[]` | Danh sách session được gọi resolver; rỗng = không session nào |
+| `timeoutMs` | `10000` | Trần thời gian một lần gọi resolver |
+
+Resolver chỉ nhận **một** tool-call đã được L0 chọn, chỉ gửi message người dùng
+gần nhất (tối đa 4000 ký tự) và tối đa một tool result (2000 ký tự), kiểm schema
+bằng tay, và trả `abstain` khi thiếu/không chắc. Nó không thay đổi ngưỡng, không
+tự chọn tool khác. Nó **chỉ chạy ở `mode: enforce`** và chỉ khi session nằm trong
+`enabledSessions`; shadow không gọi provider (shadow chỉ đo tần suất, và egress
+không được trả giá bằng một quyết định không bao giờ được phục vụ). Xem
+[`docs/DETAIL.md`](docs/DETAIL.md#argument-resolver) để biết lý do và giới hạn.
+
 `logPath` rỗng cũng là chủ ý: plugin không tự tạo file trong thư mục người dùng, và hiện chưa có xoay vòng theo dung lượng. Muốn chạy bước shadow 24h của Đợt 3 thì phải bật cả hai cùng lúc:
 
 ```yaml

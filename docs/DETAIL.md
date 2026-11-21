@@ -118,12 +118,49 @@ Vì vậy `view` là dữ liệu **rời máy** tới TypeSafe, không phải lo
   (`read`, `grep`, `glob`, `web_search`, `web_fetch`), không giữ `write`/`edit`.
 - Tối đa 8 khoá, 512 ký tự mỗi giá trị, 2048 ký tự tổng; quá giới hạn thì bỏ
   toàn bộ tham số của tool đó, không cắt ngắn.
+- `toolArguments` **không còn** là nguồn tham số để phát tool-call. `route` đọc
+  `arguments` từ chính câu trả lời L0; thiếu thì fail closed. Xem
+  [Argument resolver](#argument-resolver).
 - Không có transcript, không có nội dung message, không có `content` của tool ghi.
 - `summary` vẫn được gửi kèm; `fitBudget` có thể thu nhỏ `state` nếu vượt
   `stateBudgetTokens`.
 
 Đây là ranh giới cần giữ khi thêm trường mới vào `view`: nếu trường đó chứa
 dữ liệu người dùng, nó sẽ đi tới TypeSafe chứ không chỉ nằm trong log.
+
+## Argument resolver
+
+L0 `jev-latest` chỉ trả `choice`/`confidence`/`probabilities`; hợp đồng công
+khai không có trường `arguments`. Trước #34, `route.js` lấp chỗ trống bằng
+`view.toolArguments` — tham số của lần gọi cùng tool thành công gần nhất. Cơ chế
+này đúng khi mục tiêu lặp lại, nhưng sai khi mục tiêu đổi: benchmark sau #33 có
+5/5 ca "changed target" phục vụ tham số cũ, trong khi 5/5 ca "same target" đúng.
+Không có tín hiệu nào trong `view` phân biệt hai loại. Vì vậy route **không** còn
+đọc `view.toolArguments`; thiếu tham số của hành động hiện tại thì fail closed.
+
+Để vẫn phục vụ được, L1 có resolver riêng trong `src/cerebellum/arguments.js`:
+một lời gọi OpenAI-compatible function calling, mặc định tắt. Nó chỉ chạy khi
+`route` là `direct` và `argumentsValid` thất bại, và chỉ khi đủ bốn điều kiện:
+`enabled`, `allowUserContent`, session nằm trong `enabledSessions`, endpoint/khoá
+hợp lệ. Nó chỉ chạy ở `mode: enforce` và bỏ qua quyết định đã `degraded`: gọi
+provider trong shadow hoặc sau một lỗi transport sẽ gửi nội dung ra ngoài rồi vứt
+kết quả. Prompt nói rõ hành động hiện tại là **bước cuối** trong message, không
+lặp mục tiêu của bước trước, không tự thêm `offset`/`limit`/`path`/`include` khi
+câu không nêu, và trả `abstain` khi thiếu.
+
+Biên an toàn: endpoint phải `https` (hoặc `http` + loopback), redirect bị chặn,
+response tối đa 64 KiB, timeout, tối đa 2 lần gọi đồng thời, schema kiểm tay
+(`additionalProperties: false`), `web_fetch` chỉ nhận `http`/`https`, và mọi
+lỗi transport/HTTP/schema đều thành `abstain` — không có route dự phòng. Lý do
+abstain được ghi vào benchmark (`argumentResolutionReason`). Plugin log **không**
+ghi tham số; report benchmark (toàn fixture tổng hợp) vẫn giữ `target`/`toolCall`
+để chẩn đoán, nên đừng dùng report đó làm mẫu cho log production.
+
+Giới hạn: resolver không chứng minh được độ đúng; nó chỉ là cơ chế. Kết quả
+đo nằm ở issue #34/#4. Nó gửi message người dùng gần nhất (tối đa 4000 ký tự)
+và tối đa một tool result (2000 ký tự) ra provider thứ ba, nên
+`allowUserContent` phải là quyết định riêng, và không được bật cho traffic live
+khi chưa có quyết định về quyền riêng tư.
 
 **Thử nghiệm intent không đổi mặc định này.** `buildView(options)` không đưa
 `intentSummary` vào view. Chỉ lời gọi tường minh

@@ -27,8 +27,8 @@ function choiceAnswer(choice, confidence, probabilities) {
   return { 0: { choice, confidence, probabilities } }
 }
 
-function answersFlat(choice, confidence) {
-  return { 0: { choice, confidence } }
+function answersFlat(choice, confidence, argumentsValue) {
+  return { 0: { choice, confidence, ...(argumentsValue === undefined ? {} : { arguments: argumentsValue }) } }
 }
 
 const VIEW = { toolNames: ['read', 'grep', 'glob'], messageCount: 3, lastRole: 'assistant' }
@@ -189,7 +189,7 @@ test('cung tool + cung args lan thu 3 -> DUPLICATE_NO_PROGRESS, khong phuc vu', 
     result('c3', 'a'),
   ]
   const view = buildView({ messages, tools: ['read', 'grep', 'glob'], sessionId: 's' })
-  const route = routeDecision(answersFlat('grep', 0.9), view, toolSummary(view.toolNames))
+  const route = routeDecision(answersFlat('grep', 0.9, { pattern: 'foo' }), view, toolSummary(view.toolNames))
   assert.equal(route.kind, 'clarify')
   assert.match(route.reason, /DUPLICATE_NO_PROGRESS/)
 })

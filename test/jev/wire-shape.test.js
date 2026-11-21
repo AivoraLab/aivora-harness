@@ -44,6 +44,10 @@ test('tool descriptions separate known-file, content-search, path-search, web-di
   assert.match(TOOL_DESCRIPTIONS.web_fetch, /\burl\b/i)
 })
 
+test('none description distinguishes discovery from unsupported action completion', () => {
+  assert.match(TOOL_DESCRIPTIONS.none, /remaining action/i)
+  assert.match(TOOL_DESCRIPTIONS.none, /search is not email delivery/i)
+})
 const oneUserMessage = [
   { role: 'user', content: [{ type: 'text', text: 'doc file package.json' }] },
 ]
