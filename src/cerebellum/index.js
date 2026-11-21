@@ -223,7 +223,11 @@ export function apply(ctx, rawConfig, deps = {}) {
     })
 
     let route = routeDecision(decision?.answers ?? [], view, summary)
-    if (route.kind === 'direct' && !argumentsValid(route.toolCall?.name, route.toolCall?.arguments)) {
+    // Only enforce can serve, and a degraded decision cannot be served at all.
+    // Calling the resolver in shadow or after a transport failure would send
+    // user content to a provider and then throw the answer away.
+    if (config.mode === 'enforce' && !decision?.degraded &&
+        route.kind === 'direct' && !argumentsValid(route.toolCall?.name, route.toolCall?.arguments)) {
       const resolution = await argumentResolver.resolve({
         sessionId: view.sessionId,
         toolName: route.toolCall?.name,

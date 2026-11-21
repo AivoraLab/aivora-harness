@@ -6,8 +6,8 @@
  *      tool THANH CONG gan nhat, theo tung ten tool.
  *   2. `lastToolName` la tool VUA CHAY, khong phai tool cuoi trong danh sach
  *      `options.tools`.
- *   3. `routeDecision` dien tham so tu `view.toolArguments` khi L0 khong dua
- *      tham so; `argumentsValid` van la cua cuoi.
+ *   3. `routeDecision` KHONG doc `view.toolArguments`; L0 thieu tham so thi
+ *      fail closed. Resolver rieng (`arguments.js`) moi lay tham so hien tai.
  *
  * Hinh dang message duoc lay tu DSH 0.2.2-rc.3 (source `dsh-llm` va
  * `dsh-session`) va tu mot session that:
@@ -397,6 +397,50 @@ test('enforce: missing current arguments falls through instead of replaying tran
   assert.equal(nextCalls, 1, 'current arguments are required')
   assert.equal(chunks[0].type, 'text-delta')
   assert.ok(!chunks.some((chunk) => chunk.type === 'tool-call-delta'))
+})
+
+test('shadow: resolver is never called because shadow cannot serve', async () => {
+  const ctx = fakeCtx(choiceOnlyService())
+  let requests = 0
+  apply(ctx, { enabled: true, mode: 'shadow', enabledSessions: [SESSION] }, {
+    argumentResolver: {
+      resolve: async () => {
+        requests += 1
+        return { status: 'resolved', arguments: { file_path: 'x.md' } }
+      },
+    },
+  })
+  let nextCalls = 0
+  await drain(streamHandler(ctx).callback(realOptions(), () => {
+    nextCalls += 1
+    return downstream()
+  }))
+  assert.equal(requests, 0)
+  assert.equal(nextCalls, 1)
+})
+
+test('enforce: a degraded decision never pays for argument egress', async () => {
+  const service = choiceOnlyService()
+  const degraded = {
+    decide: async (request) => ({ ...(await service.decide(request)), degraded: 'TIMEOUT' }),
+  }
+  const ctx = fakeCtx(degraded)
+  let requests = 0
+  apply(ctx, { enabled: true, mode: 'enforce', enabledSessions: [SESSION] }, {
+    argumentResolver: {
+      resolve: async () => {
+        requests += 1
+        return { status: 'resolved', arguments: { file_path: 'x.md' } }
+      },
+    },
+  })
+  let nextCalls = 0
+  await drain(streamHandler(ctx).callback(realOptions(), () => {
+    nextCalls += 1
+    return downstream()
+  }))
+  assert.equal(requests, 0)
+  assert.equal(nextCalls, 1)
 })
 
 test('enforce: khong co tham so trong transcript thi van skip', async () => {

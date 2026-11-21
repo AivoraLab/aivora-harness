@@ -87,10 +87,11 @@ Row `aivora-cerebellum`. Mặc định **tắt việc phục vụ**, kể cả k
 
 L0 (`jev-latest`) chỉ trả `choice`/`confidence`; hợp đồng công khai không có trường
 `arguments`. Vì vậy L1 **không** còn phát lại tham số của lần gọi cùng tool trước
-đó — replay làm đúng 5/5 ca "same target" và sai 5/5 ca "changed target" trong
-benchmark sau #33. Khi `route` là `direct` mà thiếu tham số bắt buộc, L1 có thể gọi
-một resolver riêng (OpenAI-compatible function calling) để lấy tham số của **hành
-động hiện tại**. Resolver này tắt mặc định và fail closed ở mọi biên.
+đó — replay đúng toàn bộ 10 row "same target" (5 nhóm alias) và sai toàn bộ 5 row
+"changed target" trong benchmark sau #33. Khi `route` là `direct` mà thiếu tham số
+bắt buộc, L1 có thể gọi một resolver riêng (OpenAI-compatible function calling) để
+lấy tham số của **hành động hiện tại**. Resolver này tắt mặc định và fail closed ở
+mọi biên.
 
 | Khoá | Mặc định | Ý nghĩa |
 |---|---|---|
@@ -105,9 +106,9 @@ một resolver riêng (OpenAI-compatible function calling) để lấy tham số
 Resolver chỉ nhận **một** tool-call đã được L0 chọn, chỉ gửi message người dùng
 gần nhất (tối đa 4000 ký tự) và tối đa một tool result (2000 ký tự), kiểm schema
 bằng tay, và trả `abstain` khi thiếu/không chắc. Nó không thay đổi ngưỡng, không
-tự chọn tool khác. Nó chạy trong cả `shadow` và `enforce` khi được bật, để log
-shadow phản ánh đúng khả năng phục vụ; `enabled: false` hoặc session ngoài danh
-sách thì không có lời gọi nào. Xem
+tự chọn tool khác. Nó **chỉ chạy ở `mode: enforce`** và chỉ khi session nằm trong
+`enabledSessions`; shadow không gọi provider (shadow chỉ đo tần suất, và egress
+không được trả giá bằng một quyết định không bao giờ được phục vụ). Xem
 [`docs/DETAIL.md`](docs/DETAIL.md#argument-resolver) để biết lý do và giới hạn.
 
 `logPath` rỗng cũng là chủ ý: plugin không tự tạo file trong thư mục người dùng, và hiện chưa có xoay vòng theo dung lượng. Muốn chạy bước shadow 24h của Đợt 3 thì phải bật cả hai cùng lúc:

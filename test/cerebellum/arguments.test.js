@@ -152,7 +152,62 @@ test('argument resolver rejects unsafe endpoint, provider errors, redirects, and
   })
   assert.equal((await oversized.resolve({ sessionId: 'session-a', toolName: 'read', currentAction: 'Open x.' })).reason,
     'argument-provider-response-too-large')
+  const oversizedBody = createArgumentResolver(config, {
+    env,
+    fetchImpl: async () => new Response(JSON.stringify({ choices: [{ message: { content: 'x'.repeat(70000) } }] })),
+  })
+  assert.equal((await oversizedBody.resolve({
+    sessionId: 'session-a', toolName: 'read', currentAction: 'Open x.',
+  })).reason, 'argument-provider-response-too-large')
   assert.equal(calls, 0)
+})
+
+test('argument resolver rejects wrong types, negative ranges, and non-http fetch targets', async () => {
+  for (const [toolName, args] of [
+    ['read', { file_path: 42 }],
+    ['read', { file_path: 'x.md', offset: -3 }],
+    ['glob', { pattern: 7 }],
+    ['web_fetch', { url: 'file:///etc/passwd' }],
+    ['web_fetch', { url: 'javascript:alert(1)' }],
+  ]) {
+    const resolver = createArgumentResolver(config, {
+      env, fetchImpl: async () => toolResponse('resolve_arguments', args),
+    })
+    const result = await resolver.resolve({ sessionId: 'session-a', toolName, currentAction: 'Do it.' })
+    assert.equal(result.reason, 'argument-provider-invalid-call', `${toolName} ${JSON.stringify(args)}`)
+  }
+})
+
+test('argument resolver caps concurrent provider calls', async () => {
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  const resolver = createArgumentResolver(config, {
+    env,
+    fetchImpl: async () => {
+      await gate
+      return toolResponse('resolve_arguments', { file_path: 'x.md' })
+    },
+  })
+  const request = { sessionId: 'session-a', toolName: 'read', currentAction: 'Open x.md.' }
+  const first = resolver.resolve(request)
+  const second = resolver.resolve(request)
+  const third = await resolver.resolve(request)
+  assert.equal(third.reason, 'argument-provider-busy')
+  release()
+  await Promise.all([first, second])
+})
+
+test('argument resolver aborts a provider that never answers', async () => {
+  const resolver = createArgumentResolver({ ...config, timeoutMs: 100 }, {
+    env,
+    fetchImpl: async (_url, init) => new Promise((_resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true })
+    }),
+  })
+  const result = await resolver.resolve({
+    sessionId: 'session-a', toolName: 'read', currentAction: 'Open x.md.', remainingMs: 100,
+  })
+  assert.equal(result.reason, 'argument-provider-timeout')
 })
 
 test('currentActionOf sends only the latest user request and the following tool result', () => {

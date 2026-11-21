@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 import { createHash } from 'node:crypto'
 import { realpathSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -12,6 +12,18 @@ const TRANSPORT = new Set(['HTTP', 'TIMEOUT', 'TRANSPORT', 'COOLDOWN'])
 const VALIDATION = new Set(['INVALID_PROPOSAL'])
 const BEFORE_CHOICE = new Set(['passthrough', 'stop', 'delegate'])
 const hash = (text) => createHash('sha256').update(text).digest('hex')
+
+/** Keep userinfo out of reports and console output. */
+function displayEndpoint(value) {
+  try {
+    const url = new URL(String(value))
+    url.username = ''
+    url.password = ''
+    return url.href
+  } catch {
+    return '(invalid endpoint)'
+  }
+}
 
 async function loadSource(sourceRoot) {
   const load = (path) => import(pathToFileURL(resolve(sourceRoot, path)).href)
@@ -129,6 +141,7 @@ async function measure(item, { source, config, guardConfig, fetchImpl, now, incl
   // Each fixture represents an independent conversation. A new real client
   // prevents cache hits and cross-fixture cooldown from masking observations.
   const client = source.createJevClient(config, { fetchImpl: observeFetch(fetchImpl, observation), now })
+  const decisionStartedAt = now()
   let decision
   try {
     decision = await client.decide({ label: 'cerebellum', questions, state: { view, summary } })
@@ -177,6 +190,12 @@ async function measure(item, { source, config, guardConfig, fetchImpl, now, incl
       argumentResolution = 'error'
       argumentResolutionReason = 'argument-resolver-error'
     }
+  }
+  // Production folds the resolver call into the decision latency, so the
+  // unavailable guard sees the whole turn. The benchmark must do the same or
+  // it can report served=true for a case production would skip.
+  if (argumentResolution !== 'not-needed') {
+    decision = { ...decision, latencyMs: Math.max(0, now() - decisionStartedAt) }
   }
   const verdict = guard(decision, route)
   const { toolCall } = route
@@ -315,7 +334,7 @@ export async function runSuite({
       enabledSessions: argumentConfig.enabledSessions ?? [SESSION_ID],
     }, { fetchImpl, env: globalThis.process?.env ?? {}, now })
     argumentMeta.enabled = true
-    argumentMeta.endpoint = resolver.config.endpoint
+    argumentMeta.endpoint = displayEndpoint(resolver.config.endpoint)
     argumentMeta.model = resolver.config.model
     resolveArgs = (request) => resolver.resolve({
       sessionId: request.sessionId,
@@ -400,7 +419,7 @@ async function main() {
   const statusLabel = result.intentSummaryMode === 'synthetic'
     ? 'Synthetic-intent diagnostic'
     : result.split === 'all' ? 'Numeric benchmark gate' : 'Partition result'
-  console.log(`${statusLabel}: ${verdict.status} Ã¢â‚¬â€ ${verdict.reason}`)
+  console.log(`${statusLabel}: ${verdict.status} — ${verdict.reason}`)
   if (values.json) writeFileSync(values.json, `${JSON.stringify({ at: new Date().toISOString(), ...result }, null, 2)}\n`, 'utf8')
   if (verdict.status === 'incomplete') return 3
   return verdict.status === 'fail' ? 1 : 0

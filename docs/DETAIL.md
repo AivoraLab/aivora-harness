@@ -141,17 +141,20 @@ Không có tín hiệu nào trong `view` phân biệt hai loại. Vì vậy rout
 Để vẫn phục vụ được, L1 có resolver riêng trong `src/cerebellum/arguments.js`:
 một lời gọi OpenAI-compatible function calling, mặc định tắt. Nó chỉ chạy khi
 `route` là `direct` và `argumentsValid` thất bại, và chỉ khi đủ bốn điều kiện:
-`enabled`, `allowUserContent`, session nằm trong `enabledSessions`, và
-endpoint/khoá hợp lệ. Prompt nói rõ hành động hiện tại là **bước cuối** trong
-message, không lặp mục tiêu của bước trước, không tự thêm `offset`/`limit`/
-`path`/`include` khi câu không nêu, và trả `abstain` khi thiếu.
+`enabled`, `allowUserContent`, session nằm trong `enabledSessions`, endpoint/khoá
+hợp lệ. Nó chỉ chạy ở `mode: enforce` và bỏ qua quyết định đã `degraded`: gọi
+provider trong shadow hoặc sau một lỗi transport sẽ gửi nội dung ra ngoài rồi vứt
+kết quả. Prompt nói rõ hành động hiện tại là **bước cuối** trong message, không
+lặp mục tiêu của bước trước, không tự thêm `offset`/`limit`/`path`/`include` khi
+câu không nêu, và trả `abstain` khi thiếu.
 
 Biên an toàn: endpoint phải `https` (hoặc `http` + loopback), redirect bị chặn,
 response tối đa 64 KiB, timeout, tối đa 2 lần gọi đồng thời, schema kiểm tay
 (`additionalProperties: false`), `web_fetch` chỉ nhận `http`/`https`, và mọi
 lỗi transport/HTTP/schema đều thành `abstain` — không có route dự phòng. Lý do
-abstain được ghi vào benchmark (`argumentResolutionReason`) nhưng không ghi
-tham số vào log.
+abstain được ghi vào benchmark (`argumentResolutionReason`). Plugin log **không**
+ghi tham số; report benchmark (toàn fixture tổng hợp) vẫn giữ `target`/`toolCall`
+để chẩn đoán, nên đừng dùng report đó làm mẫu cho log production.
 
 Giới hạn: resolver không chứng minh được độ đúng; nó chỉ là cơ chế. Kết quả
 đo nằm ở issue #34/#4. Nó gửi message người dùng gần nhất (tối đa 4000 ký tự)

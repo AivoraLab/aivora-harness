@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Current-action argument resolution for L1.
  *
  * TypeSafe's choice response has no arbitrary argument field, so this module is
@@ -22,8 +22,8 @@ const TOOL_SCHEMAS = Object.freeze({
     type: 'object',
     properties: {
       file_path: { type: 'string' },
-      offset: { type: 'integer' },
-      limit: { type: 'integer' },
+      offset: { type: 'integer', minimum: 1 },
+      limit: { type: 'integer', minimum: 1 },
     },
     required: ['file_path'],
     additionalProperties: false,
@@ -233,7 +233,9 @@ function endpointOf(value) {
     if (url.protocol === 'https:') return url.href
     if (url.protocol !== 'http:') return null
     const loopback = new Set(['localhost', '127.0.0.1', '::1'])
-    return loopback.has(url.hostname) ? url.href : null
+    // URL keeps the brackets on an IPv6 literal: http://[::1]:8080.
+    const host = url.hostname.replace(/^\[|\]$/g, '')
+    return loopback.has(host) ? url.href : null
   } catch {
     return null
   }
@@ -321,7 +323,8 @@ export function createArgumentResolver(rawConfig, deps = {}) {
       const currentAction = typeof request.currentAction === 'string' ? request.currentAction.trim() : ''
       if (!TOOL_NAMES.has(toolName) || !schema) return disabled('argument-tool-unsupported')
       if (!endpoint || !nonEmptyString(config.model) || !apiKey) return disabled('argument-provider-unconfigured')
-      if (!currentAction || currentAction.length > 6100) return disabled('argument-current-action-missing')
+      if (!currentAction) return disabled('argument-current-action-missing')
+      if (currentAction.length > 6100) return disabled('argument-current-action-too-large')
 
       const remainingMs = Number.isFinite(request.remainingMs) ? Math.floor(request.remainingMs) : config.timeoutMs
       if (remainingMs <= 0) return disabled('argument-provider-timeout')

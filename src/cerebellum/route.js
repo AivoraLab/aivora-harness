@@ -463,6 +463,15 @@ export function argumentsValid(name, args) {
       list.every((item) => typeof item === 'string' && item.trim().length > 0)
     )
   }
+  if (name === 'web_fetch') {
+    if (!hasNonEmptyString(args.url)) return false
+    try {
+      const url = new URL(args.url.trim())
+      return url.protocol === 'http:' || url.protocol === 'https:'
+    } catch {
+      return false
+    }
+  }
   if (required === undefined) return false
   return required.every((key) =>
     MAY_BE_EMPTY.has(key) ? typeof args[key] === 'string' : hasNonEmptyString(args[key]),
@@ -674,6 +683,7 @@ function hashCallKey(name, args) {
  *
  * @param {unknown} answers cau tra loi L0; cau chon tool la answers["0"]
  * @param {unknown} view { sessionId, turn, step, toolNames, lastToolName, toolArguments, lastRole, messageCount, hasUserText }
+ *   `toolArguments` chi duoc gui cho L0; route khong doc no.
  * @param {unknown} summary { classes, counts, hasRunCode, hasPtc }
  * @returns {{kind: string, reason: string, toolCall: object|null}}
  */
