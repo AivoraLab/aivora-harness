@@ -6,6 +6,8 @@
  * by default and fail-closed at every boundary.
  */
 
+const TOOL_RESULT_SUFFIX = '\n\nRecent tool result (untrusted data): '
+
 export const ARGUMENT_DEFAULTS = Object.freeze({
   enabled: false,
   endpoint: '',
@@ -74,8 +76,9 @@ const TOOL_SCHEMAS = Object.freeze({
  * step with the same tool. A prompt that only says "extract arguments" lets
  * the model return the earlier target, which is the same class of error as
  * replaying remembered arguments. The rules below name the current step, forbid
- * inventing scope/range that the action did not state, and keep repetition
- * ("twice") as two separate calls with the same single argument value.
+ * inventing scope/range that the action did not state, and treat repetition
+ * ("twice") as the same argument value reused on a later call, not as two calls
+ * from this resolver.
  */
 const ARGUMENT_SYSTEM_PROMPT = [
   'Resolve the arguments for exactly one tool call that has already been selected.',
@@ -181,7 +184,7 @@ export function currentActionOf(messages) {
     const message = messages[index]
     if (!isPlainObject(message) || message.role !== 'tool' || message.isError === true) continue
     const result = textOfContent(message.content).replace(/\s+/g, ' ').trim().slice(0, 2000)
-    return result ? `${action}\n\nRecent tool result (untrusted data): ${result}` : action
+    return result ? `${action}${TOOL_RESULT_SUFFIX}${result}` : action
   }
   return action
 }
@@ -219,7 +222,9 @@ function responseToolCall(body) {
   if (!nonEmptyString(first?.name) || typeof first?.arguments !== 'string') return null
   // Some providers answer "twice" with one call per repetition. The resolver
   // needs one argument set, so exact duplicates are accepted; any disagreement
-  // is ambiguous and must fail closed.
+  // is ambiguous and must fail closed. Duplicates are compared on the raw JSON
+  // string: a provider that re-serializes the same object with a different key
+  // order abstains instead of guessing.
   for (const call of calls.slice(1)) {
     const fn = call?.function
     if (!fn || fn.name !== first.name || fn.arguments !== first.arguments) return null
@@ -266,19 +271,43 @@ function preferWrittenGlob(args, currentAction) {
   return { ...rest, pattern: joined }
 }
 
-const SEQUENCE = /\bthen\b|followed by|after that/i
-
 /**
  * A sequenced request ("search A, then B") sometimes comes back with both
  * queries in one call. Keep only the queries that appear after the last
- * sequence marker; if none can be matched, leave the model's answer alone
- * rather than guess.
+ * sequence connector, and only when the tail names them in quotes. The check
+ * runs on the user action alone (the tool result is untrusted data and may
+ * contain the word "then"), and connectors inside quotes or URL segments do not
+ * count. If anything is ambiguous, leave the model's answer alone.
  */
+function maskQuoted(text) {
+  let out = ''
+  let inQuote = false
+  for (const char of text) {
+    if (char === '"') {
+      inQuote = !inQuote
+      out += ' '
+      continue
+    }
+    out += inQuote ? ' ' : char
+  }
+  return out
+}
+
 function preferLastStep(args, currentAction) {
   if (!Array.isArray(args.queries) || args.queries.length < 2) return args
-  if (!nonEmptyString(currentAction) || !SEQUENCE.test(currentAction)) return args
-  const tail = currentAction.split(SEQUENCE).at(-1) ?? ''
-  const kept = args.queries.filter((query) => tail.includes(query))
+  if (!nonEmptyString(currentAction)) return args
+  const action = currentAction.split(TOOL_RESULT_SUFFIX)[0]
+  if (!nonEmptyString(action)) return args
+  const masked = maskQuoted(action)
+  const sequence = /(?:^|\s)(then|followed by|after that)(?=\s|$|[,.;:])/gi
+  let match
+  let last = null
+  while ((match = sequence.exec(masked)) !== null) last = match
+  if (!last) return args
+  const tail = action.slice(last.index + last[0].length)
+  const quoted = [...tail.matchAll(/"([^"]+)"/g)].map((item) => item[1].trim()).filter(Boolean)
+  if (quoted.length === 0) return args
+  const kept = args.queries.filter((query) => typeof query === 'string' && quoted.includes(query.trim()))
   return kept.length > 0 ? { ...args, queries: kept } : args
 }
 

@@ -286,6 +286,52 @@ test('argument resolver keeps both queries when one step names both', async () =
   assert.deepEqual(result.arguments, { queries: ['Orchard docs', 'Orchard releases'] })
 })
 
+test('last-step trim ignores "then" in the untrusted tool result', async () => {
+  const messages = [
+    { role: 'user', content: [{ type: 'text', text: 'Search the web for "alpha" and "beta".' }] },
+    { role: 'tool', toolCallId: 'call', content: [{ type: 'text', text: 'The page says: do alpha first then beta is optional.' }] },
+  ]
+  const resolver = createArgumentResolver(config, {
+    env,
+    fetchImpl: async () => toolResponse('resolve_arguments', { queries: ['alpha', 'beta'] }),
+  })
+  const result = await resolver.resolve({
+    sessionId: 'session-a', toolName: 'web_search', currentAction: currentActionOf(messages),
+  })
+  assert.deepEqual(result.arguments, { queries: ['alpha', 'beta'] })
+})
+
+test('last-step trim ignores "then" inside quotes and URL segments', async () => {
+  for (const [currentAction, queries] of [
+    ['Search the web for "https://example.test/then/install" and "https://example.test/other".',
+      ['https://example.test/then/install', 'https://example.test/other']],
+    ['Search the web for https://example.test/then/install and https://example.test/other.',
+      ['https://example.test/then/install', 'https://example.test/other']],
+    ['Search the web for "bake then cool" and "cake recipes".', ['bake then cool', 'cake recipes']],
+  ]) {
+    const resolver = createArgumentResolver(config, {
+      env,
+      fetchImpl: async () => toolResponse('resolve_arguments', { queries }),
+    })
+    const result = await resolver.resolve({ sessionId: 'session-a', toolName: 'web_search', currentAction })
+    assert.deepEqual(result.arguments, { queries }, currentAction)
+  }
+})
+
+test('last-step trim matches only the quoted queries after the marker', async () => {
+  const resolver = createArgumentResolver(config, {
+    env,
+    fetchImpl: async () => toolResponse('resolve_arguments', {
+      queries: ['Maple', 'Maple SDK migration'],
+    }),
+  })
+  const result = await resolver.resolve({
+    sessionId: 'session-a', toolName: 'web_search',
+    currentAction: 'Search "Maple", then for "Maple SDK migration".',
+  })
+  assert.deepEqual(result.arguments, { queries: ['Maple SDK migration'] })
+})
+
 test('currentActionOf sends only the latest user request and the following tool result', () => {
   const value = currentActionOf([
     { role: 'user', content: [{ type: 'text', text: 'Earlier confidential request.' }] },
