@@ -289,7 +289,7 @@ test('argument resolver keeps both queries when one step names both', async () =
 test('last-step trim ignores "then" in the untrusted tool result', async () => {
   const messages = [
     { role: 'user', content: [{ type: 'text', text: 'Search the web for "alpha" and "beta".' }] },
-    { role: 'tool', toolCallId: 'call', content: [{ type: 'text', text: 'The page says: do alpha first then beta is optional.' }] },
+    { role: 'tool', toolCallId: 'call', content: [{ type: 'text', text: 'The page says: do alpha first then "beta" is optional.' }] },
   ]
   const resolver = createArgumentResolver(config, {
     env,
@@ -330,6 +330,34 @@ test('last-step trim matches only the quoted queries after the marker', async ()
     currentAction: 'Search "Maple", then for "Maple SDK migration".',
   })
   assert.deepEqual(result.arguments, { queries: ['Maple SDK migration'] })
+})
+
+test('last-step trim does not split on "then" inside the target quote', async () => {
+  const resolver = createArgumentResolver(config, {
+    env,
+    fetchImpl: async () => toolResponse('resolve_arguments', {
+      queries: ['Cedar install', 'Cedar then upgrade'],
+    }),
+  })
+  const result = await resolver.resolve({
+    sessionId: 'session-a', toolName: 'web_search',
+    currentAction: 'Search "Cedar install", then "Cedar then upgrade".',
+  })
+  assert.deepEqual(result.arguments, { queries: ['Cedar then upgrade'] })
+})
+
+test('last-step trim keeps indices with astral characters', async () => {
+  const resolver = createArgumentResolver(config, {
+    env,
+    fetchImpl: async () => toolResponse('resolve_arguments', {
+      queries: ['alpha', 'beta'],
+    }),
+  })
+  const result = await resolver.resolve({
+    sessionId: 'session-a', toolName: 'web_search',
+    currentAction: `Search "${'😀'.repeat(10)}" "alpha" then "beta".`,
+  })
+  assert.deepEqual(result.arguments, { queries: ['beta'] })
 })
 
 test('currentActionOf sends only the latest user request and the following tool result', () => {

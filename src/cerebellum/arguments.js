@@ -280,17 +280,11 @@ function preferWrittenGlob(args, currentAction) {
  * count. If anything is ambiguous, leave the model's answer alone.
  */
 function maskQuoted(text) {
-  let out = ''
-  let inQuote = false
-  for (const char of text) {
-    if (char === '"') {
-      inQuote = !inQuote
-      out += ' '
-      continue
-    }
-    out += inQuote ? ' ' : char
-  }
-  return out
+  // Replace on UTF-16 code units, not code points: an astral character inside
+  // quotes must keep the same length or the later index into `action` shifts.
+  // Only ASCII double quotes are recognized; other styles fall back to "no
+  // match", which leaves the model's answer untouched.
+  return text.replace(/"[^"]*"/g, (span) => ' '.repeat(span.length))
 }
 
 function preferLastStep(args, currentAction) {
@@ -318,8 +312,8 @@ function normalizeResolvedArguments(name, args, currentAction = '') {
   const globShaped = name === 'glob' ? preferWrittenGlob(normalized, currentAction) : normalized
   const shaped = name === 'web_search' ? preferLastStep(globShaped, currentAction) : globShaped
   if (name === 'web_search') {
-    // "twice" describes two calls, not two copies of a query inside one call.
-    // Duplicate identical queries in a single call are redundant; keep order.
+    // Repetition is a later call; duplicate identical queries inside this one
+    // call are redundant, so keep one copy and preserve order.
     const seen = new Set()
     shaped.queries = shaped.queries.filter((query) => {
       if (seen.has(query)) return false
